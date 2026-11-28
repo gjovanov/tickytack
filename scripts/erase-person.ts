@@ -17,11 +17,13 @@
  *
  * Only for a request that came from that address, or one otherwise proven to be the person's.
  *
- * `--execute` erases, then waits until the API's session cache has let go of the erased sessions
- * (`SESSION_VALIDITY_TTL_MS`, 30 s, plus a margin; `--settle-seconds` to change it) and sweeps
- * again what a request on one of them could have written meanwhile. Last, it records the request
- * and prints its confirmation code, for the reply to the person, who can look it up at
- * /deletion-status. The record holds no address.
+ * `--execute` records the request first, with the ids it erases (never the address): should the run
+ * be cut short, or a backup taken before it ever be restored, the API erases them again when it next
+ * starts (`reapplyErasures`). It erases, then waits until the API's session cache has let go of the
+ * erased sessions (`SESSION_VALIDITY_TTL_MS`, 30 s, plus a margin; `--settle-seconds` to change it)
+ * and sweeps again what a request on one of them could have written meanwhile. Last, it marks the
+ * request completed and prints its confirmation code, for the reply to the person, who can look it
+ * up at /deletion-status.
  *
  * An org whose last active admin they are, with nobody active left, is deleted; one Stripe still
  * bills cannot be, so `--execute` refuses until its subscription is cancelled in Stripe (or
@@ -33,10 +35,11 @@ import { mongoose } from '../packages/db/src/connection'
 import { Identity, Org } from '../packages/db/src/models/index'
 import { SESSION_VALIDITY_TTL_MS } from '../packages/services/src/biz/identity/session-validity'
 import {
+  completeDeletionRequest,
   erase,
   findPersonByEmail,
   previewErasure,
-  recordEmailDeletionRequest,
+  recordDeletionRequest,
   sweepAfterErasure,
   type OrgFate,
 } from '../packages/services/src/biz/identity/erasure.service'
@@ -153,6 +156,8 @@ async function main() {
     )
   }
 
+  // Before anything goes: from here on the API finishes this erasure if the run is cut short.
+  const code = await recordDeletionRequest({ channel: 'email' }, target)
   const erased = await erase(target)
   console.log('')
   console.log(
@@ -172,9 +177,9 @@ async function main() {
       `Swept again: ${plural(late.timeEntries, 'time entry', 'time entries')}, ${plural(late.sessions, 'session')}, ` +
         `${plural(late.orgRecords, 'record')} of deleted orgs`,
     )
+    await completeDeletionRequest(code, erased)
   }
 
-  const code = await recordEmailDeletionRequest(erased.found)
   console.log('')
   console.log(`Confirmation code: ${code} (${erased.found ? 'completed' : 'no account found'})`)
   console.log(`Send it back to the person: ${config.email.appUrl}/deletion-status?id=${code}`)

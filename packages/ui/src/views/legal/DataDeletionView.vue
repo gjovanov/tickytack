@@ -60,6 +60,10 @@
             with everything in it. Anonymized or aggregated data may be retained as described in our
             <router-link to="/privacy" class="text-primary">Privacy Policy</router-link>.
           </p>
+          <p class="text-body-1 legal-muted mt-3" data-testid="deletion-backups">
+            Backups taken before the deletion still hold your data until they expire, 35 days at most.
+            Should we ever restore one, your deletion is carried out again before the service is back.
+          </p>
         </section>
 
         <section class="mb-8">

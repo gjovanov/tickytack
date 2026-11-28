@@ -4,6 +4,7 @@ import swagger from '@elysiajs/swagger'
 
 import { connectDB } from 'db/src/connection'
 import logger from 'services/src/logger/logger'
+import { reapplyErasures } from 'services/src/biz/identity/erasure.service'
 import { expireAbandonedSignups } from 'services/src/biz/identity/signup-expiry.service'
 import { canSell, PAID_PLAN_IDS } from 'services/src/biz/stripe.service'
 
@@ -17,6 +18,22 @@ const hostname = process.env.HOST || 'localhost'
 // Connect to MongoDB
 await connectDB()
 logger.info('Connected to MongoDB')
+
+// Before anything is served: erasures that a restored backup undid, or that were cut short, are done
+// again (`reapplyErasures`). ⚠ A failure stops the start: better no service than one that serves
+// the data of people who asked to be erased.
+const redone = await reapplyErasures()
+if (redone.reapplied.length) {
+  logger.warn(
+    `Erasures applied again: ${redone.reapplied.join(', ')} (${redone.memberships} membership(s), ${redone.timeEntries} time entries); ` +
+      `${redone.recorded} recorded`,
+  )
+} else {
+  logger.info(`Erasures: ${redone.recorded} recorded, none to apply again`)
+}
+for (const orgId of redone.billedOrgsLeft) {
+  logger.error(`Erasure applied again: org ${orgId} is left without an active member while Stripe still bills it. Cancel it in Stripe, then delete the org.`)
+}
 
 // ⚠ Throws on a malformed TRUSTED_PROXIES: the server does not start on a list it cannot read.
 const api = createApp()

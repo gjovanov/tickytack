@@ -16,8 +16,14 @@ export {
 } from './ticket.model'
 export { TimeEntry, type ITimeEntry } from './time-entry.model'
 export { Code, type ICode, type CodeType } from './code.model'
-export { EmailLog, type IEmailLog } from './email-log.model'
-export { DataDeletionRequest, type IDataDeletionRequest, type DeletionStatus } from './data-deletion-request.model'
+export { EmailLog, EMAIL_LOG_TTL_DAYS, type IEmailLog } from './email-log.model'
+export {
+  DataDeletionRequest,
+  type IDataDeletionRequest,
+  type DeletionStatus,
+  type DeletionChannel,
+  type IErasedIds,
+} from './data-deletion-request.model'
 export { OAuthHandoff, type IOAuthHandoff, type OAuthHandoffKind } from './oauth-handoff.model'
 export { Session, type ISession, type SessionRevokedReason } from './session.model'
 export { IdentityToken, type IIdentityToken, type IdentityTokenPurpose } from './identity-token.model'

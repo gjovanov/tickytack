@@ -1,6 +1,6 @@
 import { t } from 'elysia'
 import { controller } from '../controller'
-import { createHmac, timingSafeEqual, randomUUID } from 'crypto'
+import { createHmac, timingSafeEqual } from 'crypto'
 import { config } from 'config/src'
 import { dataDeletionRequestDao } from 'services/src/dao'
 import { eraseFacebookAccount } from 'services/src/biz/identity/erasure.service'
@@ -55,15 +55,11 @@ export const facebookController = controller('/facebook')
         throw new BadRequestError('No user_id in signed_request')
       }
 
-      const confirmationCode = randomUUID()
       // The person behind the account, in every org, as the Data Deletion page promises; each org
       // they leave keeps an admin (`erasure.service.ts`). Their sessions end at the next request.
+      // The request is recorded first, with the ids erased: what a restored backup is held to.
       const erased = await eraseFacebookAccount(facebookUserId, security?.validator)
-      await dataDeletionRequestDao.create({
-        confirmationCode,
-        facebookUserId,
-        ...(erased.found ? { status: 'completed', completedAt: new Date() } : { status: 'user_not_found' }),
-      } as any)
+      const { confirmationCode } = erased
 
       // Ids and counts only: the person is gone, their address stays out of the log too.
       logger.info(

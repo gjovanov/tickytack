@@ -115,6 +115,14 @@ test.describe('Data Deletion Pages', () => {
     await expect(page.getByLabel('Confirmation Code')).toBeVisible()
   })
 
+  test('the privacy policy and the deletion page say how long backups and email records keep data', async ({ page }) => {
+    await page.goto('/privacy')
+    await expect(page.getByTestId('privacy-backups')).toContainText('kept for up to 35 days')
+    await expect(page.getByText(/deleted 90 days after\s+they were sent/)).toBeVisible()
+    await page.goto('/data-deletion')
+    await expect(page.getByTestId('deletion-backups')).toContainText('35 days at most')
+  })
+
   test('deletion status with invalid code shows error', async ({ page }) => {
     await page.goto('/deletion-status?id=invalid-code')
     await expect(page.getByText(/no deletion request found/i)).toBeVisible({ timeout: 5000 })

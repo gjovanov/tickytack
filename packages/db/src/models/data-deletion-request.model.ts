@@ -9,6 +9,19 @@ export type DeletionStatus = 'pending' | 'completed' | 'user_not_found'
  */
 export type DeletionChannel = 'facebook' | 'email'
 
+/**
+ * The erasure's ledger: the ids it takes, never an address. Recorded before anything goes, so an
+ * erasure cut short, or one a restored backup undoes, is done again the next time the API starts
+ * (`reapplyErasures`, `erasure.service.ts`). Absent on a request that found nobody, and on records
+ * from before the ledger.
+ */
+export interface IErasedIds {
+  identityIds: Types.ObjectId[]
+  membershipIds: Types.ObjectId[]
+  /** Orgs it deleted, nobody active being left in them. */
+  orgIds: Types.ObjectId[]
+}
+
 export interface IDataDeletionRequest extends Document {
   confirmationCode: string
   channel: DeletionChannel
@@ -16,9 +29,19 @@ export interface IDataDeletionRequest extends Document {
   userId?: Types.ObjectId
   status: DeletionStatus
   completedAt?: Date
+  erased?: IErasedIds
   createdAt: Date
   updatedAt: Date
 }
+
+const erasedIdsSchema = new Schema<IErasedIds>(
+  {
+    identityIds: [{ type: Schema.Types.ObjectId }],
+    membershipIds: [{ type: Schema.Types.ObjectId }],
+    orgIds: [{ type: Schema.Types.ObjectId }],
+  },
+  { _id: false },
+)
 
 const dataDeletionRequestSchema = new Schema<IDataDeletionRequest>(
   {
@@ -37,6 +60,7 @@ const dataDeletionRequestSchema = new Schema<IDataDeletionRequest>(
       default: 'pending',
     },
     completedAt: { type: Date },
+    erased: { type: erasedIdsSchema, default: undefined },
   },
   { timestamps: true },
 )

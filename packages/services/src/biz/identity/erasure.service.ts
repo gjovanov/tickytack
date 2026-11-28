@@ -10,6 +10,7 @@ import {
   Session,
   TimeEntry,
   User,
+  type DeletionChannel,
   type IIdentity,
   type IUser,
 } from 'db/src/models'
@@ -32,6 +33,8 @@ import { ANY_CASE, normalizeEmail } from './email'
  * Two ways in, one erasure (`erase`): Facebook's data-deletion callback, in the API
  * (`eraseFacebookAccount`), and a request by email, which the operator runs
  * (`scripts/erase-person.ts`: `findPersonByEmail`, `previewErasure`, `erase`, `sweepAfterErasure`).
+ * Either way the request's record keeps the ids erased, and a restored backup that brings any of
+ * them back is erased again before the API serves it (`recordDeletionRequest`, `reapplyErasures`).
  */
 
 /** Whom an erasure takes: the person's accounts, and every membership that is theirs. */
@@ -287,17 +290,114 @@ export async function previewErasure(target: ErasureTarget): Promise<ErasurePrev
 }
 
 /**
- * The record of a request made by email, which the person looks up with its confirmation code at
- * /deletion-status. It holds no address: nothing in it says whom it was about.
+ * The record of a request, which the person looks up with its confirmation code at /deletion-status.
+ * It holds no address: nothing in it says whom it was about. It does hold the ids of what the
+ * erasure takes, written here before anything goes (`pending`): the ledger `reapplyErasures` works
+ * from, so that an erasure cut short is finished, and one a restored backup undoes is done again,
+ * the next time the API starts. A request that finds nobody is recorded as such, without a ledger.
  */
-export async function recordEmailDeletionRequest(found: boolean): Promise<string> {
+export async function recordDeletionRequest(
+  request: { channel: DeletionChannel; facebookUserId?: string },
+  target: ErasureTarget,
+): Promise<string> {
   const confirmationCode = randomUUID()
+  const found = target.people.length > 0 || target.memberships.length > 0
   await DataDeletionRequest.create({
     confirmationCode,
-    channel: 'email',
-    ...(found ? { status: 'completed', completedAt: new Date() } : { status: 'user_not_found' }),
+    channel: request.channel,
+    ...(request.facebookUserId ? { facebookUserId: request.facebookUserId } : {}),
+    ...(found
+      ? {
+          status: 'pending',
+          erased: {
+            identityIds: target.people.map((p) => p._id),
+            membershipIds: target.memberships.map((m) => m._id),
+            orgIds: [],
+          },
+        }
+      : { status: 'user_not_found' }),
   })
   return confirmationCode
+}
+
+/** The erasure is done: its record says so, with the orgs it deleted. */
+export async function completeDeletionRequest(confirmationCode: string, erasure: Erasure): Promise<void> {
+  await DataDeletionRequest.updateOne(
+    { confirmationCode },
+    {
+      $set: { status: 'completed', completedAt: new Date() },
+      $addToSet: { 'erased.orgIds': { $each: erasure.erased.deletedOrgIds } },
+    },
+  ).exec()
+}
+
+export interface Reapplied {
+  /** Requests with a ledger. */
+  recorded: number
+  /** The confirmation codes of those done again. */
+  reapplied: string[]
+  memberships: number
+  timeEntries: number
+  /** Orgs left without an active member because Stripe still bills them. */
+  billedOrgsLeft: string[]
+}
+
+/**
+ * Every recorded erasure whose people are back, done again: after a restore of a backup taken
+ * before it (backups are kept up to 35 days), or after one cut short (its record still `pending`).
+ * Strictly by the ids recorded, as `sweepAfterErasure`: an account made since with the same address,
+ * or with the same Facebook account, is someone else's, and stays.
+ *
+ * The API runs it before it serves (`packages/api/src/index.ts`). With nothing to do, which is every
+ * start but those, it costs three queries, however long the ledger.
+ */
+export async function reapplyErasures(): Promise<Reapplied> {
+  const requests = await DataDeletionRequest.find({ erased: { $exists: true } }, { confirmationCode: 1, status: 1, erased: 1 })
+    .sort({ createdAt: 1, _id: 1 })
+    .lean()
+    .exec()
+  const out: Reapplied = { recorded: requests.length, reapplied: [], memberships: 0, timeEntries: 0, billedOrgsLeft: [] }
+  if (!requests.length) return out
+
+  const identityIds = requests.flatMap((r) => r.erased?.identityIds ?? [])
+  const membershipIds = requests.flatMap((r) => r.erased?.membershipIds ?? [])
+  const [people, members] = await Promise.all([
+    Identity.find({ _id: { $in: identityIds } }, { _id: 1 }).lean().exec(),
+    User.find({ $or: [{ _id: { $in: membershipIds } }, { identityId: { $in: identityIds } }] }, { _id: 1, identityId: 1 })
+      .lean()
+      .exec(),
+  ])
+  const back = new Set([
+    ...people.map((p) => String(p._id)),
+    ...members.flatMap((m) => [String(m._id), ...(m.identityId ? [String(m.identityId)] : [])]),
+  ])
+
+  for (const request of requests) {
+    const ledger = request.erased
+    if (!ledger) continue
+    const ids = [...ledger.identityIds, ...ledger.membershipIds].map(String)
+    if (request.status === 'completed' && !ids.some((id) => back.has(id))) continue
+
+    const erasure = await erase({
+      people: await Identity.find({ _id: { $in: ledger.identityIds } }).exec(),
+      memberships: await User.find({
+        $or: [{ _id: { $in: ledger.membershipIds } }, { identityId: { $in: ledger.identityIds } }],
+      }).exec(),
+    })
+    // What the restored data holds besides, under those ids: sessions, codes, and orgs that are gone.
+    await sweepAfterErasure({
+      identityIds: ledger.identityIds.map(String),
+      membershipIds: [...new Set([...ledger.membershipIds.map(String), ...erasure.erased.membershipIds])],
+      deletedOrgIds: [...new Set([...ledger.orgIds.map(String), ...erasure.erased.deletedOrgIds])],
+    })
+    await completeDeletionRequest(request.confirmationCode, erasure)
+    out.reapplied.push(request.confirmationCode)
+    out.memberships += erasure.memberships
+    out.timeEntries += erasure.timeEntries
+    out.billedOrgsLeft.push(...erasure.billedOrgsLeft)
+  }
+  out.billedOrgsLeft = [...new Set(out.billedOrgsLeft)]
+  return out
 }
 
 /**
@@ -323,14 +423,21 @@ const facebookLink = (facebookUserId: string) => ({
 })
 
 /**
- * Erase whoever a Facebook account is linked to: Facebook's data-deletion callback. Every copy of
- * the link is pulled at the end, whoever holds it.
+ * Erase whoever a Facebook account is linked to: Facebook's data-deletion callback. The request is
+ * recorded first, with the ids it takes (`recordDeletionRequest`); every copy of the link is pulled
+ * at the end, whoever holds it.
  */
-export async function eraseFacebookAccount(facebookUserId: string, forget?: Forget): Promise<Erasure> {
-  const out = await erase(await findFacebookAccount(facebookUserId), forget)
+export async function eraseFacebookAccount(
+  facebookUserId: string,
+  forget?: Forget,
+): Promise<Erasure & { confirmationCode: string }> {
+  const target = await findFacebookAccount(facebookUserId)
+  const confirmationCode = await recordDeletionRequest({ channel: 'facebook', facebookUserId }, target)
+  const out = await erase(target, forget)
   // Any copy of the link still about (on someone this did not erase): pulled.
   const pull = { $pull: { oauthProviders: { provider: 'facebook', providerId: facebookUserId } } }
   await Identity.updateMany(facebookLink(facebookUserId), pull).exec()
   await User.updateMany(facebookLink(facebookUserId), pull).exec()
-  return out
+  if (out.found) await completeDeletionRequest(confirmationCode, out)
+  return { ...out, confirmationCode }
 }

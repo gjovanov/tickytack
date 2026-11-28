@@ -24,4 +24,9 @@ const emailLogSchema = new Schema<IEmailLog>(
 
 emailLogSchema.index({ to: 1, createdAt: -1 })
 
+/** How long the record of a sent email is kept: the Privacy Policy says so (section 6). */
+export const EMAIL_LOG_TTL_DAYS = 90
+// MongoDB deletes each record that long after it was written (its TTL monitor runs every minute).
+emailLogSchema.index({ createdAt: 1 }, { expireAfterSeconds: EMAIL_LOG_TTL_DAYS * 24 * 60 * 60 })
+
 export const EmailLog = model<IEmailLog>('EmailLog', emailLogSchema)

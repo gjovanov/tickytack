@@ -114,7 +114,7 @@
             following circumstances:
           </p>
           <ul class="text-body-1 legal-muted ml-6">
-            <li class="mb-1"><strong>Service providers:</strong> Stripe for payment processing, PureStat for website analytics (section 2.6), and infrastructure providers for hosting</li>
+            <li class="mb-1"><strong>Service providers:</strong> Stripe for payment processing, PureStat for website analytics (section 2.6), and infrastructure providers for hosting and for storing our encrypted backups (section 6)</li>
             <li class="mb-1"><strong>Legal requirements:</strong> When required by law, subpoena, or government request</li>
             <li class="mb-1"><strong>Safety:</strong> To protect the rights, safety, or property of TickyTack, our users, or the public</li>
             <li class="mb-1"><strong>Business transfers:</strong> In connection with a merger, acquisition, or sale of assets</li>
@@ -129,8 +129,16 @@
             retention is required by law or for legitimate business purposes (e.g., billing records).
             A sign-up that is never activated is deleted 30 days after its last activation link
             expired, together with the organization it created if nobody else is in it.
-            Website analytics records (section 2.6) are deleted after two years. Aggregated, anonymized
-            data may be retained indefinitely for analytical purposes.
+            Records of the emails we send you (the address, subject and text) are deleted 90 days after
+            they were sent. Website analytics records (section 2.6) are deleted after two years.
+            Aggregated, anonymized data may be retained indefinitely for analytical purposes.
+          </p>
+          <p class="text-body-1 legal-muted mt-2" data-testid="privacy-backups">
+            We back up the database every night. Backups are kept for up to 35 days and then deleted;
+            the copy we keep away from our servers is encrypted. Data you delete, or that we erase at your
+            request, therefore stays in the backups taken before until they expire. Should we ever have to
+            restore one, every erasure made since it was taken is carried out again before the service
+            is back.
           </p>
         </section>
 

@@ -220,7 +220,13 @@ describe("Facebook's data-deletion callback", () => {
     expect(res.status).toBe(200)
     const answer = await deletionAnswer(res)
     expect(answer.url).toContain(answer.confirmation_code)
-    expect((await DataDeletionRequest.findOne({ confirmationCode: answer.confirmation_code }).lean())?.status).toBe('completed')
+    const record = await DataDeletionRequest.findOne({ confirmationCode: answer.confirmation_code }).lean()
+    expect(record?.status).toBe('completed')
+    // The ledger a restored backup is held to (`reapplyErasures`): ids only.
+    expect(record?.erased?.identityIds.map(String)).toEqual([String(fran._id)])
+    expect(record?.erased?.membershipIds.map(String).sort()).toEqual([franTeam, franClub].map((m) => String(m._id)).sort())
+    expect(record?.erased?.orgIds).toEqual([])
+    expect(JSON.stringify(record)).not.toContain('fran@')
 
     expect(await Identity.exists({ _id: fran._id })).toBeNull()
     expect(await User.countDocuments({ identityId: fran._id })).toBe(0)

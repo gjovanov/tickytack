@@ -8,6 +8,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'bun:test'
 import { randomUUID } from 'node:crypto'
 import { join } from 'node:path'
 import {
+  Code,
   DataDeletionRequest,
   EmailLog,
   Identity,
@@ -22,9 +23,12 @@ import {
 } from 'db/src/models'
 import { createApp } from 'api/src/app'
 import {
+  completeDeletionRequest,
   erase,
   findPersonByEmail,
   previewErasure,
+  reapplyErasures,
+  recordDeletionRequest,
   sweepAfterErasure,
 } from 'services/src/biz/identity/erasure.service'
 import { caller, makeInvite, makeMember, makeOrg, makePerson, makeWork, repoRoot, startDb, stopDb } from './support/multi-org'
@@ -245,10 +249,13 @@ describe('scripts/erase-person.ts', () => {
     expect(await Identity.exists({ _id: val._id })).toBeNull()
     expect(await TimeEntry.countDocuments({ userId: valHere._id })).toBe(0)
 
-    // The record says it was done, and nothing about whom.
+    // The record says it was done, and nothing about whom: the ids it erased, no address.
     const record = await DataDeletionRequest.findOne({ confirmationCode: code }).lean()
     expect(record?.channel).toBe('email')
     expect(record?.status).toBe('completed')
+    expect(record?.erased?.identityIds.map(String)).toEqual([String(val._id)])
+    expect(record?.erased?.membershipIds.map(String)).toEqual([String(valHere._id)])
+    expect(record?.erased?.orgIds).toEqual([])
     expect(JSON.stringify(record)).not.toContain('valentina')
     const status = await call('GET', `/api/facebook/data-deletion/status/${code}`)
     expect(status.status).toBe(200)
@@ -282,8 +289,138 @@ describe('scripts/erase-person.ts', () => {
     expect(run.code).toBe(0)
     expect(run.out).toContain('No account, membership or sign-up carries this address.')
     const code = /Confirmation code: ([0-9a-f-]{36})/.exec(run.out)?.[1]
-    expect((await DataDeletionRequest.findOne({ confirmationCode: code }).lean())?.status).toBe('user_not_found')
+    const record = await DataDeletionRequest.findOne({ confirmationCode: code }).lean()
+    expect(record?.status).toBe('user_not_found')
+    expect(record?.erased).toBeUndefined()
     expect(await everything()).toEqual(before)
+  }, 30_000)
+})
+
+/** The collections a restore puts back, as a dump holds them: raw documents, ids and all. */
+const restorable = [Org, Identity, User, TimeEntry, Project, Ticket, Invite, Session, IdentityToken, EmailLog, Code] as any[]
+const dump = () => Promise.all(restorable.map(async (m) => ({ m, docs: await m.collection.find({}).toArray() })))
+/** Everything back as the dump had it, but the ledger: the live records are kept (`restore.sh`). */
+async function restore(taken: Awaited<ReturnType<typeof dump>>) {
+  for (const { m, docs } of taken) {
+    await m.collection.deleteMany({})
+    if (docs.length) await m.collection.insertMany(docs)
+  }
+}
+
+describe('The ledger of erasures', () => {
+  it('erases again, by the ids recorded, what a restored backup brings back', async () => {
+    const shared = await makeOrg('lg-shared')
+    const own = await makeOrg('lg-own')
+    const kim = await makePerson('kim@ledger.test', 'pw-kim-123456')
+    const kimShared = await makeMember(kim, shared, { username: 'kim' })
+    const kimOwn = await makeMember(kim, own, { username: 'kim', role: 'admin' })
+    const boss = await makePerson('boss@ledger.test', 'pw-boss-123456')
+    const bossShared = await makeMember(boss, shared, { username: 'boss', role: 'admin' })
+    const work = await makeWork(shared, bossShared, 'LGS')
+    await entry(shared, kimShared, work)
+    await makeWork(own, kimOwn, 'LGO')
+    await makeInvite(shared, bossShared, { targetEmail: 'kim@ledger.test' })
+    await EmailLog.create({ from: 'noreply@tickytack.app', to: 'kim@ledger.test', subject: 'Welcome', body: 'Hi Kim' })
+    await Session.create({ familyId: randomUUID(), identityId: kim._id, userId: kimShared._id, tokenHash: randomUUID(), tokenVersion: 0, lastUsedAt: new Date(), expiresAt: new Date(Date.now() + 86400_000) })
+
+    // Last night's backup, with Kim in it.
+    const backup = await dump()
+
+    const target = await findPersonByEmail('kim@ledger.test')
+    const code = await recordDeletionRequest({ channel: 'email' }, target)
+    expect((await DataDeletionRequest.findOne({ confirmationCode: code }).lean())?.status).toBe('pending')
+    await completeDeletionRequest(code, await erase(target))
+    const record = await DataDeletionRequest.findOne({ confirmationCode: code }).lean()
+    expect(record?.status).toBe('completed')
+    expect(record?.erased?.identityIds.map(String)).toEqual([String(kim._id)])
+    expect(record?.erased?.membershipIds.map(String).sort()).toEqual([kimShared, kimOwn].map((m) => String(m._id)).sort())
+    expect(record?.erased?.orgIds.map(String)).toEqual([String(own._id)])
+    expect(JSON.stringify(record)).not.toContain('kim@')
+    const erasedState = await everything()
+
+    // The backup is restored: Kim is back, with her org.
+    await restore(backup)
+    expect(await Identity.exists({ _id: kim._id })).not.toBeNull()
+    expect(await Org.exists({ _id: own._id })).not.toBeNull()
+
+    const redone = await reapplyErasures()
+    expect(redone.reapplied).toEqual([code])
+    expect(redone.memberships).toBe(2)
+    expect(await everything()).toEqual(erasedState)
+    expect(await Identity.exists({ _id: kim._id })).toBeNull()
+    expect(await TimeEntry.countDocuments({ userId: { $in: [kimShared._id, kimOwn._id] } })).toBe(0)
+    expect(await EmailLog.countDocuments({ to: 'kim@ledger.test' })).toBe(0)
+    expect(await Invite.countDocuments({ targetEmail: 'kim@ledger.test' })).toBe(0)
+    expect(await Session.countDocuments({ identityId: kim._id })).toBe(0)
+    expect(await Org.exists({ _id: own._id })).toBeNull()
+    // Everyone else's data stays as the backup had it.
+    expect(await TimeEntry.countDocuments({ userId: bossShared._id })).toBe(1)
+    expect((await DataDeletionRequest.findOne({ confirmationCode: code }).lean())?.status).toBe('completed')
+
+    // Done once: the next start has nothing to do.
+    expect((await reapplyErasures()).reapplied).toEqual([])
+  })
+
+  it('finds nothing to do on a normal start, and leaves alone an account made since with the same address', async () => {
+    const org = await makeOrg('lg-ned')
+    const ned = await makePerson('ned@ledger.test', 'pw-ned-123456')
+    await makeMember(ned, org, { username: 'ned', role: 'admin' })
+    const target = await findPersonByEmail('ned@ledger.test')
+    const code = await recordDeletionRequest({ channel: 'email' }, target)
+    await completeDeletionRequest(code, await erase(target))
+
+    // Ned signs up again with the same address: a new account, not the one erased.
+    const again = await makePerson('ned@ledger.test', 'pw-again-123456')
+    const againOrg = await makeOrg('lg-ned-again')
+    const againHere = await makeMember(again, againOrg, { username: 'ned', role: 'admin' })
+    await EmailLog.create({ from: 'noreply@tickytack.app', to: 'ned@ledger.test', subject: 'Welcome back', body: 'Hi Ned' })
+
+    const before = await everything()
+    const redone = await reapplyErasures()
+    expect(redone.reapplied).toEqual([])
+    expect(redone.recorded).toBeGreaterThan(0)
+    expect(await everything()).toEqual(before)
+    expect(await User.exists({ _id: againHere._id })).not.toBeNull()
+  })
+
+  it('finishes an erasure cut short', async () => {
+    const org = await makeOrg('lg-oli')
+    const oli = await makePerson('oli@ledger.test', 'pw-oli-123456')
+    const oliHere = await makeMember(oli, org, { username: 'oli' })
+    const boss = await makePerson('boss-oli@ledger.test', 'pw-boss-123456')
+    await makeMember(boss, org, { username: 'boss', role: 'admin' })
+
+    // Recorded, then the run died before anything went.
+    const code = await recordDeletionRequest({ channel: 'email' }, await findPersonByEmail('oli@ledger.test'))
+    const redone = await reapplyErasures()
+    expect(redone.reapplied).toEqual([code])
+    expect(await Identity.exists({ _id: oli._id })).toBeNull()
+    expect(await User.exists({ _id: oliHere._id })).toBeNull()
+    const record = await DataDeletionRequest.findOne({ confirmationCode: code }).lean()
+    expect(record?.status).toBe('completed')
+    expect(record?.completedAt).toBeInstanceOf(Date)
+    expect(await Org.exists({ _id: org._id })).not.toBeNull()
+  })
+
+  it('runs as a script, as restore.sh does it straight after a restore', async () => {
+    const org = await makeOrg('lg-script')
+    const pia = await makePerson('pia@ledger.test', 'pw-pia-123456')
+    await makeMember(pia, org, { username: 'pia', role: 'admin' })
+    const code = await recordDeletionRequest({ channel: 'email' }, await findPersonByEmail('pia@ledger.test'))
+
+    const proc = Bun.spawn(['bun', 'run', join(repoRoot, 'scripts', 'reapply-erasures.ts')], {
+      cwd: repoRoot,
+      env: { ...process.env, MONGODB_URI: uri },
+      stdout: 'pipe',
+      stderr: 'pipe',
+    })
+    const [out, err, exit] = await Promise.all([new Response(proc.stdout).text(), new Response(proc.stderr).text(), proc.exited])
+    expect(err).toBe('')
+    expect(exit).toBe(0)
+    expect(out).toContain(`Erasures applied again: ${code} (1 membership(s), 0 time entries)`)
+    expect(out).not.toContain('pia@')
+    expect(await Identity.exists({ _id: pia._id })).toBeNull()
+    expect(await Org.exists({ _id: org._id })).toBeNull()
   }, 30_000)
 })
 
