@@ -5,11 +5,15 @@
         <div class="d-flex align-center mb-4">
           <h1 class="text-h5">Invites</h1>
           <v-spacer />
-          <v-btn color="primary" @click="showCreateDialog = true">
+          <v-btn v-if="can.manageInvites" color="primary" @click="showCreateDialog = true">
             <v-icon start>mdi-plus</v-icon>
             Create Invite
           </v-btn>
         </div>
+
+        <v-alert v-if="!can.manageInvites" type="info" variant="tonal" class="mb-4">
+          Only admins create and revoke invitations.
+        </v-alert>
 
         <v-data-table
           :headers="headers"
@@ -39,7 +43,7 @@
           </template>
           <template #item.actions="{ item }">
             <v-btn
-              v-if="item.status === 'active'"
+              v-if="item.status === 'active' && can.manageInvites"
               icon
               size="small"
               variant="text"
@@ -96,7 +100,7 @@
           <v-select
             v-model="createForm.assignRole"
             label="Role"
-            :items="['member', 'manager', 'admin']"
+            :items="inviteRoles"
             variant="outlined"
             density="compact"
           />
@@ -114,14 +118,18 @@
 </template>
 
 <script setup>
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { useInviteStore } from '@/store/invite'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useValidation } from '@/composables/useValidation'
+import { usePermissions } from '@/composables/usePermissions'
 
 const inviteStore = useInviteStore()
 const { showSuccess, showError } = useSnackbar()
 const { rules } = useValidation()
+const can = usePermissions()
+// The roles an invitation from this admin may give (services/permissions.ts).
+const inviteRoles = computed(() => ['member', 'manager', 'admin'].filter((role) => can.grantableRoles.includes(role)))
 
 const formRef = ref(null)
 const showCreateDialog = ref(false)
@@ -191,6 +199,6 @@ async function handleRevoke(id) {
 }
 
 onMounted(() => {
-  inviteStore.listInvites()
+  if (can.manageInvites) inviteStore.listInvites()
 })
 </script>

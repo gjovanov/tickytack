@@ -28,6 +28,13 @@
           prepend-icon="mdi-account-group-outline"
           :to="{ name: 'admin.users' }"
         />
+        <!-- Only admins manage invitations (services/permissions.ts). -->
+        <v-list-item
+          v-if="can.manageInvites"
+          :title="$t('nav.invites')"
+          prepend-icon="mdi-email-plus-outline"
+          :to="{ name: 'admin.invites' }"
+        />
         <v-list-item
           :title="$t('nav.orgs')"
           prepend-icon="mdi-office-building-outline"
@@ -145,12 +152,14 @@
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/store/app'
 import { useSnackbar } from '@/composables/useSnackbar'
+import { usePermissions } from '@/composables/usePermissions'
 import OrgSwitcher from '@/components/orgs/OrgSwitcher.vue'
 import ChangePasswordDialog from '@/components/account/ChangePasswordDialog.vue'
 
 const appStore = useAppStore()
 const router = useRouter()
 const snackbar = useSnackbar()
+const can = usePermissions()
 
 async function handleLogout() {
   await appStore.logout()

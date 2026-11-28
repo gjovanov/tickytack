@@ -23,6 +23,8 @@ export default {
       'Um einer weiteren Organisation beizutreten, muss Ihr Passwort von Ihnen gewählt sein: Ihres hat ein Administrator gesetzt, oder es wurde aus einem früheren TickyTack-Konto übernommen. Melden Sie sich an, wählen Sie im Kontomenü „Passwort ändern“ und öffnen Sie die Einladung dann erneut.',
     own_credential:
       'Für den Beitritt zu einer weiteren Organisation brauchen Sie ein eigenes Passwort oder eine Anmeldung über Google, GitHub oder LinkedIn.',
+    seat_limit:
+      'Diese Organisation hat die Benutzergrenze ihres Tarifs erreicht, daher kann die Einladung gerade nicht verwendet werden. Bitten Sie einen Administrator, den Tarif zu erweitern oder einen Platz freizugeben.',
     failed: 'Die Anmeldung ist fehlgeschlagen. Bitte versuchen Sie es erneut.',
   },
 }

@@ -3,7 +3,7 @@
     <div class="d-flex align-center mb-4">
       <h2 class="text-h5">{{ $t('admin.project.title') }}</h2>
       <v-spacer />
-      <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreateDialog">
+      <v-btn v-if="can.editProjects" color="primary" prepend-icon="mdi-plus" @click="openCreateDialog">
         {{ $t('admin.project.createProject') }}
       </v-btn>
     </div>
@@ -26,8 +26,16 @@
         </v-chip>
       </template>
       <template #item.actions="{ item }">
-        <v-btn icon="mdi-pencil" variant="text" size="small" @click="openEditDialog(item)" />
-        <v-btn icon="mdi-delete" variant="text" size="small" color="error" @click="confirmDelete(item)" />
+        <!-- Admins and managers create and edit projects, admins delete them (services/permissions.ts). -->
+        <v-btn v-if="can.editProjects" icon="mdi-pencil" variant="text" size="small" @click="openEditDialog(item)" />
+        <v-btn
+          v-if="can.deleteProjects"
+          icon="mdi-delete"
+          variant="text"
+          size="small"
+          color="error"
+          @click="confirmDelete(item)"
+        />
       </template>
     </v-data-table>
 
@@ -88,10 +96,12 @@ import { ref, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useProjectsStore } from '@/store/projects'
 import { useSnackbar } from '@/composables/useSnackbar'
+import { usePermissions } from '@/composables/usePermissions'
 
 const { t } = useI18n()
 const projectsStore = useProjectsStore()
 const { showError, showSuccess } = useSnackbar()
+const can = usePermissions()
 
 const dialog = ref(false)
 const editItem = ref(null)

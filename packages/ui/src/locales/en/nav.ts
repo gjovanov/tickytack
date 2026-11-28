@@ -5,6 +5,7 @@ export default {
   projects: 'Projects',
   tickets: 'Tickets',
   users: 'Users',
+  invites: 'Invites',
   export: 'Export',
   import: 'Import',
   jira: 'JIRA',

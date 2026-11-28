@@ -3,7 +3,7 @@
     <div class="d-flex align-center mb-4">
       <h2 class="text-h5">{{ $t('admin.user.title') }}</h2>
       <v-spacer />
-      <v-btn color="primary" prepend-icon="mdi-plus" @click="openCreateDialog">
+      <v-btn v-if="can.manageMembers" color="primary" prepend-icon="mdi-plus" @click="openCreateDialog">
         {{ $t('admin.user.addUser') }}
       </v-btn>
     </div>
@@ -25,8 +25,16 @@
         </v-icon>
       </template>
       <template #item.actions="{ item }">
-        <v-btn icon="mdi-pencil" variant="text" size="small" @click="openEditDialog(item)" />
-        <v-btn icon="mdi-delete" variant="text" size="small" color="error" @click="confirmDelete(item)" />
+        <!-- Only what this member may do (services/permissions.ts); the API refuses the rest. -->
+        <v-btn v-if="can.mayEditMember(item)" icon="mdi-pencil" variant="text" size="small" @click="openEditDialog(item)" />
+        <v-btn
+          v-if="can.mayDeleteMember(item)"
+          icon="mdi-delete"
+          variant="text"
+          size="small"
+          color="error"
+          @click="confirmDelete(item)"
+        />
       </template>
     </v-data-table>
 
@@ -87,7 +95,11 @@
             <v-select
               v-model="form.role"
               :items="roleOptions"
+              :item-title="role => $t(`common.roles.${role}`)"
               :label="$t('admin.user.role')"
+              :disabled="roleOptions.length < 2"
+              :hint="editingSelf ? $t('admin.user.ownRoleHint') : ''"
+              :persistent-hint="editingSelf"
               variant="outlined"
               density="compact"
               class="mb-2"
@@ -96,6 +108,7 @@
               v-if="editItem"
               v-model="form.isActive"
               :label="$t('admin.user.isActive')"
+              :disabled="!can.maySwitchMember(editItem)"
               color="success"
               density="compact"
             />
@@ -112,17 +125,19 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/store/app'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useValidation } from '@/composables/useValidation'
 import httpClient from '@/services/http-client'
+import { usePermissions } from '@/composables/usePermissions'
 
 const { t } = useI18n()
 const appStore = useAppStore()
 const { showError, showSuccess } = useSnackbar()
 const { rules } = useValidation()
+const can = usePermissions()
 
 const users = ref([])
 const loading = ref(false)
@@ -133,7 +148,10 @@ const form = ref({
   firstName: '', lastName: '', email: '', username: '', password: '', role: 'member', isActive: true,
 })
 
-const roleOptions = ['admin', 'manager', 'member']
+// The roles this member may give: to a new member, or to the one being edited (their own role
+// stays as it is).
+const roleOptions = computed(() => can.roleChoices(editItem.value))
+const editingSelf = computed(() => !!editItem.value && can.isSelf(editItem.value))
 
 const headers = [
   { title: t('admin.user.username'), key: 'username' },
@@ -162,7 +180,10 @@ async function fetchUsers() {
 
 function openCreateDialog() {
   editItem.value = null
-  form.value = { firstName: '', lastName: '', email: '', username: '', password: '', role: 'member', isActive: true }
+  form.value = {
+    firstName: '', lastName: '', email: '', username: '', password: '',
+    role: can.grantableRoles.includes('member') ? 'member' : can.grantableRoles[0], isActive: true,
+  }
   dialog.value = true
 }
 

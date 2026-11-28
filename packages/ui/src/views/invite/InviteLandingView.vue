@@ -27,7 +27,8 @@
           </v-card-title>
           <v-card-text class="text-center text-h6">Invite Unavailable</v-card-text>
           <v-card-text class="text-center">
-            <v-chip :color="statusColor(inviteInfo.status)" variant="tonal" class="mb-2">
+            <!-- An active invitation can still be unusable: its creator may no longer give its role. -->
+            <v-chip v-if="inviteInfo.status !== 'active'" :color="statusColor(inviteInfo.status)" variant="tonal" class="mb-2">
               {{ inviteInfo.status }}
             </v-chip>
             <div class="text-body-2">This invite is no longer valid.</div>
@@ -47,6 +48,13 @@
               Invited by {{ inviteInfo.inviterName }}
             </div>
 
+            <!-- The org's plan has no free seat: said before anyone registers or signs in for nothing. -->
+            <v-alert v-if="noSeat" type="warning" variant="tonal" class="mb-4 text-left" data-testid="invite-no-seat">
+              {{ inviteInfo.seatMessage || 'This organization has reached the user limit of its plan.' }}
+              Ask an administrator of {{ inviteInfo.orgName }} to upgrade the plan or free a seat, then open the
+              invitation again.
+            </v-alert>
+
             <!-- Not signed in -->
             <template v-if="!signedIn">
               <div class="text-body-2 mb-4">Create an account to join this organization.</div>
@@ -55,6 +63,7 @@
                 block
                 size="large"
                 class="mb-2"
+                :disabled="noSeat"
                 :to="{ name: 'auth.register', query: { invite: code } }"
               >
                 Register to Join
@@ -62,6 +71,7 @@
               <v-btn
                 variant="outlined"
                 block
+                :disabled="noSeat"
                 :to="{ name: 'auth.login', query: { invite: code } }"
               >
                 Login & Join
@@ -98,6 +108,7 @@
                 size="large"
                 class="mb-2"
                 :loading="joining"
+                :disabled="noSeat"
                 @click="handleJoin"
               >
                 Join {{ inviteInfo.orgName }}
@@ -133,6 +144,8 @@ const signedIn = computed(() => !!appStore.auth.token)
 const alreadyHere = computed(
   () => !!appStore.currentOrg && !!inviteInfo.value && appStore.currentOrg.slug === inviteInfo.value.orgSlug,
 )
+// Whether the org can take one more member, as the invite's answer said; every join checks again.
+const noSeat = computed(() => inviteInfo.value?.seatAvailable === false)
 const joining = ref(false)
 const joinError = ref('')
 const joinErrorCode = ref('')

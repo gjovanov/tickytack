@@ -20,6 +20,8 @@ export default {
     own_password:
       'To join another organization, your password must be one you chose: an administrator set yours, or it was carried over from an earlier TickyTack account. Sign in, choose Change password in the account menu, then open the invitation again.',
     own_credential: 'Joining another organization needs a password of your own, or a Google, GitHub or LinkedIn sign-in.',
+    seat_limit:
+      'This organization has reached the user limit of its plan, so the invitation cannot be used right now. Ask an administrator to upgrade the plan or free a seat.',
     failed: 'Sign-in failed. Please try again.',
   },
 }

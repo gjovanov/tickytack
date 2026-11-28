@@ -148,7 +148,17 @@ const oauthProviders = [
 
 // Why an OAuth sign-in came back here. The server sends a reason code, and only these codes are
 // shown, each as a fixed message: nothing from the address is displayed as text.
-const OAUTH_REFUSALS = ['state', 'no_access', 'invite', 'invite_email', 'choose_org', 'own_password', 'own_credential', 'failed']
+const OAUTH_REFUSALS = [
+  'state',
+  'no_access',
+  'invite',
+  'invite_email',
+  'choose_org',
+  'own_password',
+  'own_credential',
+  'seat_limit',
+  'failed',
+]
 
 async function revealOrg() {
   showOrg.value = true

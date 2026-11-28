@@ -72,5 +72,6 @@ export default {
     isActive: 'Active',
     addUser: 'Add User',
     editUser: 'Edit User',
+    ownRoleHint: 'Your own role is changed by another admin.',
   },
 }

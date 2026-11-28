@@ -11,6 +11,10 @@ interface InviteInfo {
   status: string
   targetEmail: string | null
   assignRole: string
+  /** Whether the org's plan has a free seat right now (every join checks again). */
+  seatAvailable: boolean
+  /** The plan's refusal when it has none. */
+  seatMessage: string | null
 }
 
 interface Invite {

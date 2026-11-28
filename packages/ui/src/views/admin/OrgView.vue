@@ -17,8 +17,11 @@
           density="compact"
         >
           <template #item.actions="{ item }">
-            <v-btn icon="mdi-pencil" variant="text" size="small" @click="openEditDialog(item)" />
-            <v-btn icon="mdi-delete" variant="text" size="small" color="error" @click="confirmDelete(item)" />
+            <!-- Only admins change or delete the org (services/permissions.ts). -->
+            <template v-if="can.manageOrg">
+              <v-btn icon="mdi-pencil" variant="text" size="small" @click="openEditDialog(item)" />
+              <v-btn icon="mdi-delete" variant="text" size="small" color="error" @click="confirmDelete(item)" />
+            </template>
           </template>
         </v-data-table>
 
@@ -84,11 +87,13 @@ import { useSnackbar } from '@/composables/useSnackbar'
 import { useValidation } from '@/composables/useValidation'
 import httpClient from '@/services/http-client'
 import { useAppStore } from '@/store/app'
+import { usePermissions } from '@/composables/usePermissions'
 
 const { t } = useI18n()
 const { showError, showSuccess } = useSnackbar()
 const { rules } = useValidation()
 const appStore = useAppStore()
+const can = usePermissions()
 
 const orgs = ref([])
 const loading = ref(false)

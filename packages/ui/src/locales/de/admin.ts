@@ -72,5 +72,6 @@ export default {
     isActive: 'Aktiv',
     addUser: 'Benutzer hinzufügen',
     editUser: 'Benutzer bearbeiten',
+    ownRoleHint: 'Ihre eigene Rolle ändert ein anderer Administrator.',
   },
 }

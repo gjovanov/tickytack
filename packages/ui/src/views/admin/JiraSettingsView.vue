@@ -89,7 +89,9 @@
         >
           {{ $t('admin.jira.loadProjects') }}
         </v-btn>
+        <!-- Importing projects creates and edits projects: admins and managers only. -->
         <v-btn
+          v-if="can.editProjects"
           variant="outlined"
           :loading="importingProjectsJson"
           prepend-icon="mdi-file-upload-outline"
@@ -133,7 +135,7 @@
         class="mb-4"
       />
 
-      <div v-if="selectedProjects.length" class="d-flex ga-2 mb-4">
+      <div v-if="selectedProjects.length && can.editProjects" class="d-flex ga-2 mb-4">
         <v-btn
           color="primary"
           :loading="importingProjects"
@@ -259,11 +261,13 @@ import { ref, reactive, onMounted, computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/store/app'
 import { useSnackbar } from '@/composables/useSnackbar'
+import { usePermissions } from '@/composables/usePermissions'
 import httpClient from '@/services/http-client'
 
 const { t } = useI18n()
 const appStore = useAppStore()
 const { showSuccess, showError } = useSnackbar()
+const can = usePermissions()
 
 const settingsFormRef = ref(null)
 const form = reactive({ jiraBaseUrl: '', jiraEmail: '', jiraApiToken: '' })
