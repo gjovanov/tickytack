@@ -2,27 +2,35 @@ import { Elysia } from 'elysia'
 import { Identity, type IIdentity } from 'db/src/models'
 import { orgDao, userDao, inviteDao, codeDao } from 'services/src/dao'
 import { sendEmail } from 'services/src/biz/email.service'
+import { escapeHtml } from 'services/src/biz/mailer'
 import { redeemHandoff, HandoffError, HANDOFF_REFUSED } from 'services/src/biz/oauth-handoff.service'
 import { normalizeEmail } from 'services/src/biz/identity/email'
 import { completeActivation, IdentityError } from 'services/src/biz/identity/identity.service'
-import { changePassword, createOrgForPerson } from 'services/src/biz/identity/account.service'
+import { changePassword, createOrgForPerson, hasOwnCredential } from 'services/src/biz/identity/account.service'
 import { landInOrg, login, orgList, reissueSession, switchOrg } from 'services/src/biz/identity/login.service'
 import { asIdentityClaims, membershipsOf, tokenize } from 'services/src/biz/identity/session.service'
 import { invitedRole } from 'services/src/biz/policy/invites'
 import { activationPendingUntil, assertSeatAvailable, withNewSeat } from 'services/src/biz/policy/seats'
+import { keepFamilyAtVersion, revokeFamiliesOf } from 'services/src/biz/identity/refresh-session.service'
 import { config } from 'config/src'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
-import { authRegister, authLogin, authMe, authLogout, authActivate, authOrgs, authSwitch, authPassword } from './auth.route'
+import { rateLimitHeaders } from '../../rate-limit'
+import type { Security } from '../../security'
+import { authRegister, authLogin, authMe, authActivate, authOrgs, authSwitch, authPassword } from './auth.route'
 import { HANDOFF_COOKIE, handoffCookieOptions, clearedCookie } from './handoff-cookie'
 import { sendActivationEmail } from './activation-email'
-import { choiceAnswer, orgSummary, sessionAnswer } from './session-answer'
+import { choiceAnswer, orgSummary, sessionAnswer, type AnswerContext } from './session-answer'
 import type { Person, UserTokenized } from '../../types'
+
+/** The rate-limit key of a typed sign-in identifier: one bucket per name, whatever its case. */
+const identifierKey = (identifier: string) => (identifier ?? '').trim().toLowerCase().slice(0, 320)
 
 export const authController = new Elysia({ prefix: '/auth' })
   .post(
     authRegister.path,
-    async ({ body }) => {
+    async ({ body, request, security, set }: any) => {
+      rateLimitHeaders(set.headers, (security as Security).limiter.hit('auth-public', security.clientKey(request)))
       const { email, username, password, firstName, lastName, orgName, orgSlug, inviteCode } = body
       const address = normalizeEmail(email)
 
@@ -121,27 +129,37 @@ export const authController = new Elysia({ prefix: '/auth' })
     },
     authRegister.schema,
   )
+  // Password sign-in. Limited per client (10 a minute) and per identifier typed (5 a minute),
+  // before any password is verified.
   .post(
     authLogin.path,
-    async ({ jwt, body, cookie: { auth } }) => {
+    async (ctx: any) => {
+      const { body, request, set } = ctx
+      const security: Security = ctx.security
+      const perClient = security.limiter.hit('login-ip', security.clientKey(request))
+      const perName = security.limiter.hit('login-id', identifierKey(body.username))
+      rateLimitHeaders(set.headers, perClient, perName)
       const result = await login({
         username: body.username,
         password: body.password,
         orgSlug: body.orgSlug,
         preferredOrgId: body.preferredOrgId,
       })
-      if (result.kind === 'choose') return choiceAnswer(result.identity, result.memberships)
-      return sessionAnswer(jwt, auth, result.claims, result.org)
+      if (result.kind === 'choose') return choiceAnswer(ctx as AnswerContext, result.identity, result.memberships, 'fresh')
+      return sessionAnswer(ctx as AnswerContext, result.claims, result.org, 'fresh')
     },
     authLogin.schema,
   )
   // Finish an OAuth sign-in. The code comes only from the httpOnly cookie the callback set, never
   // from the URL or the body. Answers as `/login` does.
-  .post('/oauth-code/redeem', async ({ jwt, cookie, set }) => {
+  .post('/oauth-code/redeem', async (ctx: any) => {
+    const { cookie, set, request } = ctx
+    const security: Security = ctx.security
     const code = cookie[HANDOFF_COOKIE].value
     // Cleared before anything can return, on every path: leaving it after a failure would let
     // the same code be tried again.
     cookie[HANDOFF_COOKIE].set(clearedCookie(handoffCookieOptions))
+    rateLimitHeaders(set.headers, security.limiter.hit('auth-public', security.clientKey(request)))
 
     try {
       const payload = await redeemHandoff('login', code)
@@ -151,7 +169,7 @@ export const authController = new Elysia({ prefix: '/auth' })
       if (chooser) {
         const identity = await Identity.findById(chooser.iid).exec()
         if (!identity || !identity.isActive) throw new HandoffError(HANDOFF_REFUSED)
-        return await choiceAnswer(identity, await membershipsOf(identity._id))
+        return await choiceAnswer(ctx as AnswerContext, identity, await membershipsOf(identity._id), 'fresh')
       }
 
       // The session is issued here, not at the callback, and from the account as it is NOW: one
@@ -169,7 +187,7 @@ export const authController = new Elysia({ prefix: '/auth' })
         }
       }
 
-      return await sessionAnswer(jwt, cookie.auth, tokenize(account, identity), orgSummary(org))
+      return await sessionAnswer(ctx as AnswerContext, tokenize(account, identity), orgSummary(org), 'fresh')
     } catch (err) {
       set.status = 400
       return { message: err instanceof HandoffError ? err.message : HANDOFF_REFUSED }
@@ -177,7 +195,9 @@ export const authController = new Elysia({ prefix: '/auth' })
   })
   .post(
     authActivate.path,
-    async ({ body: { userId, token } }) => {
+    async ({ body: { userId, token }, request, security, set }: any) => {
+      // A 7-character code: limited per client, so it cannot be walked through.
+      rateLimitHeaders(set.headers, (security as Security).limiter.hit('auth-public', security.clientKey(request)))
       if (!/^[a-f0-9]{24}$/i.test(userId)) throw new BadRequestError('Invalid or expired activation token')
       const code = await codeDao.findActivationCode(userId, token)
       if (!code) throw new BadRequestError('Invalid or expired activation token')
@@ -199,7 +219,7 @@ export const authController = new Elysia({ prefix: '/auth' })
         to: user.email,
         subject: 'Your TickyTack account is active',
         html: `<div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-<h2>Your account is active, ${user.firstName}!</h2>
+<h2>Your account is active, ${escapeHtml(user.firstName ?? '')}!</h2>
 <p>Welcome to TickyTack. You can now <a href="${config.email.appUrl}/auth/login">sign in</a>.</p>
 </div>`,
       }).catch(err => console.warn('Failed to send activation success email:', err))
@@ -212,14 +232,25 @@ export const authController = new Elysia({ prefix: '/auth' })
     if (!user) throw new UnauthorizedError()
 
     const dbUser = await userDao.findById(user.id)
-    // A membership deleted or switched off since the token was issued ends here, for this tab.
-    if (!dbUser || !dbUser.isActive || String(dbUser.orgId) !== user.orgId) throw new UnauthorizedError()
+    // A membership deleted or switched off since the token was issued ends here, for this tab
+    // (the validity cache may still have vouched for it). `session_expired`: the tab's refresh
+    // then says where it can go.
+    if (!dbUser || !dbUser.isActive || String(dbUser.orgId) !== user.orgId) throw new IdentityError('session_expired')
 
-    const identity = user.iid ? await Identity.findById(user.iid).exec() : null
+    const identity = user.iid ? await Identity.findById(user.iid).select('+password').exec() : null
     const org = await orgDao.findById(dbUser.orgId)
 
     return {
       user: tokenize(dbUser, identity),
+      // The person's own sign-in, for the account menu: "Change password" or "Set a password".
+      account: identity
+        ? {
+            email: identity.email,
+            emailVerified: !!identity.emailVerified,
+            hasPassword: !!identity.password,
+            hasOwnCredential: hasOwnCredential(identity),
+          }
+        : null,
       org: org
         ? {
             id: String(org._id),
@@ -237,10 +268,6 @@ export const authController = new Elysia({ prefix: '/auth' })
         : null,
     }
   })
-  .post(authLogout.path, async ({ cookie: { auth } }) => {
-    auth.remove()
-    return { message: 'Logged out' }
-  })
   // The org menu: exactly the caller's own active memberships, the current one marked.
   .get(authOrgs.path, async ({ user, person }) => {
     if (!user && !person) throw new UnauthorizedError()
@@ -249,39 +276,51 @@ export const authController = new Elysia({ prefix: '/auth' })
   // Found an org as the signed-in person, who becomes its admin; answers with a session there.
   .post(
     authOrgs.path,
-    async ({ jwt, body, cookie: { auth }, user, person }) => {
+    async (ctx: any) => {
+      const { body, user, person } = ctx
       if (!person) {
         if (!user) throw new UnauthorizedError()
         throw new IdentityError('not_a_person')
       }
       const { member, org, identity } = await createOrgForPerson(person as Person, body)
       const session = await landInOrg(member, identity, org)
-      return sessionAnswer(jwt, auth, session.claims, session.org)
+      return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')
     },
     authOrgs.create,
   )
   // Move into another of the caller's own orgs: a fresh session there, or 403 and nothing.
   .post(
     authSwitch.path,
-    async ({ jwt, body, cookie: { auth }, user, person }) => {
+    async (ctx: any) => {
+      const { body, user, person } = ctx
       if (!user && !person) throw new UnauthorizedError()
       const session = await switchOrg(person as Person | null, body.orgId)
-      return sessionAnswer(jwt, auth, session.claims, session.org)
+      return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')
     },
     authSwitch.schema,
   )
-  // Change your own password, proving the current one. Every other copy of the caller's tokens
-  // loses its reach past its own org (`tokenVersion`); THIS tab gets a fresh token and carries on,
-  // in the same org, or still choosing one.
+  // Change your own password, proving the current one (5 tries a minute). Every OTHER browser is
+  // signed out: `tokenVersion` moves on, which ends every older token at its next request, and
+  // every other refresh family is revoked. THIS browser's family is kept, at the new version, so
+  // this tab carries on with a fresh token (same org, or still choosing one) and the browser's
+  // other tabs carry on after their next refresh.
   .post(
     authPassword.path,
-    async ({ jwt, body, cookie: { auth }, user, person }) => {
+    async (ctx: any) => {
+      const { body, user, person, presented, set } = ctx
+      const security: Security = ctx.security
       if (!user && !person) throw new UnauthorizedError()
       if (!person) throw new IdentityError('not_a_person')
+      rateLimitHeaders(set.headers, security.limiter.hit('password-change', `p:${person.iid}`))
       const identity = await changePassword(person as Person, body.currentPassword, body.newPassword)
+      const iid = String(identity._id)
+      const sid: string | undefined = presented?.sid
+      await revokeFamiliesOf({ identityId: iid }, 'password_changed', { except: sid })
+      if (sid) await keepFamilyAtVersion(sid, iid, identity.tokenVersion ?? 0)
+      security.validator.forgetPerson(iid)
       const session = user ? await reissueSession(user as UserTokenized, identity) : null
-      if (session) return sessionAnswer(jwt, auth, session.claims, session.org)
-      return choiceAnswer(identity, await membershipsOf(identity._id))
+      if (session) return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')
+      return choiceAnswer(ctx as AnswerContext, identity, await membershipsOf(identity._id), 'continue')
     },
     authPassword.schema,
   )

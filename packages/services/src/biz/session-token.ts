@@ -6,25 +6,20 @@ import type { SessionClaims } from './identity/session.service'
  */
 
 /**
- * The token a request presents.
+ * The token a request presents: the `Authorization` header, and nothing else.
  *
- * ⚠ A NON-EMPTY `Authorization` header is used exclusively. The `auth` cookie is only a fallback
- * for a request that sends no header at all. The order used to be the reverse (`cookie ?? header`):
- * the SPA sends the token of ITS tab from its own storage, while the cookie is one per browser and
- * names whoever signed in last, so two orgs in two tabs could not work on top of it, and a stale
- * cookie silently replaced the token the caller had chosen.
- *
- * ⚠ An invalid bearer token is NOT rescued by the cookie: it answers 401, so a token the caller
- * chose is never swapped for one they did not.
+ * ⚠ No cookie carries an access token any more. The `auth` cookie of earlier releases held a
+ * 24-day session for whoever signed in last in the browser; nothing reads it now, and the API
+ * deletes it wherever it is still presented. What a browser keeps is the refresh cookie
+ * (`ttt_refresh`), sent only to `/api/auth/refresh`, which mints the short-lived tokens the SPA
+ * sends here, one per tab.
  *
  * An empty `Bearer ` counts as no header. A header without the `Bearer ` prefix is taken as the
- * raw token, which is what the SPA sent before this release.
+ * raw token, which is what the SPA sent before the multi-org release.
  */
-export function pickSessionToken(authorization: string | undefined | null, cookieValue: unknown): string {
+export function pickSessionToken(authorization: string | undefined | null): string {
   const raw = (authorization ?? '').trim()
-  const fromHeader = /^bearer\s/i.test(raw) ? raw.slice(7).trim() : /^bearer$/i.test(raw) ? '' : raw
-  if (fromHeader) return fromHeader
-  return typeof cookieValue === 'string' ? cookieValue : ''
+  return /^bearer\s/i.test(raw) ? raw.slice(7).trim() : /^bearer$/i.test(raw) ? '' : raw
 }
 
 /**
@@ -41,4 +36,10 @@ export function asSessionUser(payload: unknown): SessionClaims | null {
   if (typeof p.orgId !== 'string' || !p.orgId) return null
   if ('type' in p) return null
   return p as unknown as SessionClaims
+}
+
+/** The refresh family a verified token was minted from (`sid`), if it names one. */
+export function sidOf(payload: unknown): string | undefined {
+  const sid = payload && typeof payload === 'object' ? (payload as Record<string, unknown>).sid : undefined
+  return typeof sid === 'string' && sid ? sid : undefined
 }

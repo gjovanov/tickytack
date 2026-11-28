@@ -26,7 +26,8 @@ import {
   stopDb,
 } from './support/multi-org'
 
-const app: any = createApp()
+// Rate limits off: one person walks every route here, faster than the 300-a-minute API limit.
+const app: any = createApp({ rateLimit: false })
 // Registered AFTER the app was built, with no check of its own: the guard is not an opt-in.
 let probeReached = 0
 app.group('/api', (a: any) =>
@@ -46,7 +47,10 @@ const NOT_ORG_SCOPED: Record<string, string> = {
   'GET /api/auth/orgs': 'the caller’s own memberships',
   'POST /api/auth/activate': 'public, by activation code',
   'POST /api/auth/login': 'public',
-  'POST /api/auth/logout': 'clears the cookie',
+  'POST /api/auth/logout': 'ends the tab’s own refresh family',
+  'POST /api/auth/logout-all': 'the caller’s own sessions',
+  'POST /api/auth/refresh': 'by refresh cookie; the org asked for is checked as the membership is now',
+  'DELETE /api/auth/refresh': 'signs this browser out (refresh cookie)',
   'POST /api/auth/oauth-code/redeem': 'by handoff cookie',
   'POST /api/auth/orgs': 'founds an org for the caller',
   'POST /api/auth/password': 'the caller’s own password',

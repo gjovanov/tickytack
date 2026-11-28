@@ -34,8 +34,10 @@ import {
   stateCookieOptions,
   INVITE_COOKIE,
   clearedCookie,
-  authCookieOptions,
 } from './handoff-cookie'
+import { sessionAnswer, type AnswerContext } from './session-answer'
+import { rateLimitHeaders } from '../../rate-limit'
+import type { Security } from '../../security'
 
 const VALID_PROVIDERS = ['google', 'facebook', 'github', 'linkedin', 'microsoft']
 
@@ -177,7 +179,10 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
       return { message: HANDOFF_REFUSED }
     }
   })
-  .post('/register-oauth', async ({ jwt, body, cookie, set }) => {
+  .post('/register-oauth', async (ctx: any) => {
+    const { body, cookie, set, request } = ctx
+    const security: Security = ctx.security
+    rateLimitHeaders(set.headers, security.limiter.hit('auth-public', security.clientKey(request)))
     // ⚠ The identity comes ONLY from this browser's pending cookie, never from the body or the URL.
     const pendingCode = cookie[PENDING_COOKIE].value
     let pending: Record<string, unknown>
@@ -189,20 +194,16 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
       return { message: err instanceof HandoffError ? err.message : HANDOFF_REFUSED }
     }
 
+    let user: Awaited<ReturnType<typeof registerWithOAuth>>['user']
     try {
       const p = pending as any
-      const { user } = await registerWithOAuth(
+      ;({ user } = await registerWithOAuth(
         { provider: p.provider, providerId: p.providerId, email: p.email, name: p.name, avatarUrl: p.avatarUrl },
         body.orgName,
         body.orgSlug,
         body.username,
-      )
+      ))
       cookie[PENDING_COOKIE].set(clearedCookie(pendingCookieOptions))
-
-      const token: string = await jwt.sign({ ...user })
-      cookie.auth.set({ value: token, ...authCookieOptions })
-
-      return { user, token, org: { id: user.orgId, name: body.orgName, slug: body.orgSlug.toLowerCase() } }
     } catch (err: any) {
       // The account was not created (a taken slug, say): put the pending registration back so
       // the same person can correct the form without another provider round trip.
@@ -214,6 +215,14 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
       set.status = 400
       return { message: err.message }
     }
+
+    // A fresh sign-in: the new person's first refresh family, in this browser's cookie.
+    return sessionAnswer(
+      ctx as AnswerContext,
+      user,
+      { id: user.orgId, name: body.orgName, slug: body.orgSlug.toLowerCase() },
+      'fresh',
+    )
   }, {
     body: t.Object({
       orgName: t.String({ minLength: 1 }),

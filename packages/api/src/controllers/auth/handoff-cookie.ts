@@ -68,11 +68,30 @@ export const clearedCookie = <T extends { path: string }>(options: T) => ({
   expires: new Date(0),
 })
 
-/** The session cookie, as `POST /auth/login` sets it. */
-export const authCookieOptions = {
+/**
+ * The refresh cookie: this browser's refresh token (`refresh-session.service.ts`), the one
+ * long-lived credential a browser holds.
+ *
+ *   - httpOnly: no script, so no XSS, ever reads it;
+ *   - `sameSite: 'strict'`: no other site's page, link or form makes the browser send it. It is
+ *     only ever needed by the SPA's own `fetch`, never on a navigation, so strict costs nothing;
+ *   - ⚠ `path: '/api/auth/refresh'`: sent to the refresh endpoint (`POST` renews, `DELETE` signs
+ *     out) and to NO other request, so no other route can be made to act on it, and it does not
+ *     ride along with every API call;
+ *   - Secure in production; host-only (no `Domain`), so no subdomain sees it.
+ *
+ * Max-Age is set per family, to when it expires (sliding 30 days, at most 90).
+ */
+export const REFRESH_COOKIE = 'ttt_refresh'
+export const refreshCookieOptions = {
   httpOnly: true,
   secure: process.env.NODE_ENV === 'production',
-  sameSite: 'lax' as const,
-  maxAge: 24 * 86400,
-  path: '/',
+  sameSite: 'strict' as const,
+  path: '/api/auth/refresh',
 }
+
+/**
+ * The `auth` cookie of earlier releases: a 24-day session at `Path=/`. Not set or read any more;
+ * deleted wherever a browser still presents it (`createApp`'s auth `derive`).
+ */
+export const LEGACY_AUTH_COOKIE = 'auth'

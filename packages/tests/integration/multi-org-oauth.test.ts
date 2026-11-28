@@ -38,7 +38,8 @@ const microsoft = (id: string, mail: string) => {
 }
 
 const { createApp } = await import('api/src/app')
-const call = caller(createApp())
+// Rate limits off: the limits have their own tests (rate-limit.test.ts).
+const call = caller(createApp({ rateLimit: false }))
 
 let alpha: any, beta: any, gamma: any
 let gia: any, giaBeta: any

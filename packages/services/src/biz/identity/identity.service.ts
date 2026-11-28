@@ -39,6 +39,7 @@ export type IdentityRefusal =
   | 'invite_for_other_email'
   | 'slug_taken'
   | 'session_expired'
+  | 'token_expired'
   | 'own_password_required'
   | 'own_credential_required'
   | 'wrong_password'
@@ -67,8 +68,11 @@ const REFUSALS: Record<IdentityRefusal, { status: number; message: string }> = {
   invite_invalid: { status: 400, message: 'This invitation is no longer valid.' },
   invite_for_other_email: { status: 403, message: 'This invitation is for a different email address.' },
   slug_taken: { status: 409, message: 'This organization address is taken. Choose another.' },
-  // 401: the UI signs this tab out and asks for a fresh sign-in.
+  // 401: the UI tries this tab's refresh session once; if that fails too, the tab signs in again.
   session_expired: { status: 401, message: 'This sign-in has ended. Sign in again.' },
+  // 401: the access token is past its 15 minutes (or from before they had any): refresh it.
+  token_expired: { status: 401, message: 'This sign-in needs renewing.' },
+  // Unknown, expired and used links are one answer.
   own_password_required: {
     status: 403,
     message:

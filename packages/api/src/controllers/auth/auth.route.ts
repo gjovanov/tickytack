@@ -87,3 +87,26 @@ export const authPassword = {
     }),
   },
 }
+
+/**
+ * Renew this tab's access token with the browser's refresh cookie. `orgId`: the org the tab is in,
+ * checked as things are now; none: the org picker (a person) or the one org (a membership no
+ * person is linked to). The tab's own token, expired or not, goes in `Authorization` as usual: if
+ * it is someone else's than the cookie's, the refresh is refused.
+ */
+export const authRefresh = {
+  path: '/refresh',
+  schema: {
+    body: t.Optional(
+      t.Object({
+        orgId: t.Optional(t.String({ maxLength: 64 })),
+      }),
+    ),
+  },
+}
+
+/** Sign out everywhere: every browser and tab of this person. */
+export const authLogoutAll = {
+  path: '/logout-all',
+  schema: {},
+}

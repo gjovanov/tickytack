@@ -1,46 +1,21 @@
-import { config } from 'config/src'
-import { EmailLog } from 'db/src/models'
+import * as mailer from './mailer'
 
-export interface SendEmailOptions {
-  to: string
-  subject: string
-  html: string
-  creatorId?: string
+/**
+ * The mailer, under the name the app imports and the tests stub (`mock.module`). The work is in
+ * `mailer.ts`.
+ *
+ * ⚠ Forwarders, never `export … from './mailer'`: Bun writes a stub of a re-exported name into
+ * the module it comes from, so one test file's stub would replace the real mailer for every
+ * file after it.
+ */
+export type { SendEmailOptions } from './mailer'
+
+export const LINK_REMOVED = mailer.LINK_REMOVED
+
+export function escapeHtml(text: string): string {
+  return mailer.escapeHtml(text)
 }
 
-export async function sendEmail(opts: SendEmailOptions): Promise<void> {
-  const apiKey = config.email.sendgridApiKey
-  if (!apiKey) {
-    console.warn('SENDGRID_API_KEY not configured — skipping email send')
-    return
-  }
-
-  const response = await fetch('https://api.sendgrid.com/v3/mail/send', {
-    method: 'POST',
-    headers: {
-      Authorization: `Bearer ${apiKey}`,
-      'Content-Type': 'application/json',
-    },
-    body: JSON.stringify({
-      personalizations: [{ to: [{ email: opts.to }] }],
-      from: { email: config.email.fromEmail },
-      subject: opts.subject,
-      content: [{ type: 'text/html', value: opts.html }],
-    }),
-  })
-
-  if (!response.ok) {
-    const body = await response.text()
-    console.warn(`SendGrid error ${response.status}: ${body}`)
-    return
-  }
-
-  // Audit log
-  await EmailLog.create({
-    creatorId: opts.creatorId || undefined,
-    from: config.email.fromEmail,
-    to: opts.to,
-    subject: opts.subject,
-    body: opts.html,
-  })
+export function sendEmail(opts: mailer.SendEmailOptions): Promise<void> {
+  return mailer.sendEmail(opts)
 }

@@ -65,13 +65,12 @@ function google(id: string, email: string, verified = true, name = 'Some One') {
   says.google = { id, email, name, verified_email: verified }
 }
 
-const { authController } = await import('api/src/controllers/auth/auth.controller')
-const { oauthController } = await import('api/src/controllers/auth/oauth.controller')
+const { createApp } = await import('api/src/app')
 const { fetchUserInfo } = await import('services/src/biz/oauth.service')
 
-const app = new Elysia()
-  .use(jwt({ name: 'jwt', secret: process.env.JWT_SECRET as string }))
-  .group('/api', (a: any) => a.use(authController).use(oauthController))
+// The whole API (its auth `derive` issues and checks the sessions these flows end in), with rate
+// limits off: these tests sign in far more often than one client would in a minute.
+const app = createApp({ rateLimit: false })
 
 const signer = new Elysia().use(jwt({ name: 'jwt', secret: process.env.JWT_SECRET as string }))
 

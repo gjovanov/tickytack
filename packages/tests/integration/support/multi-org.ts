@@ -14,9 +14,16 @@ const apiDir = fileURLToPath(new URL('../../../api/', import.meta.url))
 const { Elysia } = await import(Bun.resolveSync('elysia', apiDir))
 const { jwt } = await import(Bun.resolveSync('@elysiajs/jwt', apiDir))
 
-const signer = new Elysia().use(jwt({ name: 'jwt', secret: process.env.JWT_SECRET as string }))
-export const sign = (claims: Record<string, unknown>): Promise<string> => signer.decorator.jwt.sign(claims)
+// A token the way the API issues them: `iat`, and `exp` 15 minutes on (a token without `exp` is
+// refused as expired). No `sid`: no refresh family behind it, which the API accepts.
+const signer = new Elysia().use(jwt({ name: 'jwt', secret: process.env.JWT_SECRET as string, exp: '15m' }))
+export const sign = (claims: Record<string, unknown>): Promise<string> =>
+  signer.decorator.jwt.sign({ ...claims, iat: Math.floor(Date.now() / 1000) })
 export const verify = (token: string): Promise<any> => signer.decorator.jwt.verify(token)
+
+// A token exactly as the releases before short-lived tokens issued it: no `exp` at all.
+const foreverSigner = new Elysia().use(jwt({ name: 'jwt', secret: process.env.JWT_SECRET as string }))
+export const signWithoutExpiry = (claims: Record<string, unknown>): Promise<string> => foreverSigner.decorator.jwt.sign(claims)
 
 // A token that expired a minute before this module loaded (`exp` as an absolute time).
 const expiredSigner = new Elysia().use(
@@ -62,13 +69,26 @@ export function caller(app: { handle: (r: Request) => Promise<Response> }) {
   }
 }
 
-/** The `auth` cookie a response set, as `auth=<token>`, or '' when it set none. */
+/** The `auth` cookie a response set, as `auth=<token>`, or '' when it set none. (None does now.) */
 export function authCookie(res: Response): string {
+  return cookieFrom(res, 'auth')
+}
+
+/** A cookie a response set, as `name=value`, or '' when it set none (a deletion sets none). */
+export function cookieFrom(res: Response, name: string): string {
   for (const c of res.headers.getSetCookie()) {
     const [pair] = c.split(';')
-    if (pair.startsWith('auth=') && pair.length > 'auth='.length) return pair
+    if (pair.startsWith(`${name}=`) && pair.length > name.length + 1) return pair
   }
   return ''
+}
+
+/** The refresh cookie a response set, as `ttt_refresh=<token>`, or ''. */
+export const refreshCookie = (res: Response) => cookieFrom(res, 'ttt_refresh')
+
+/** The whole `Set-Cookie` line for `name`, attributes included, or ''. */
+export function setCookieLine(res: Response, name: string): string {
+  return res.headers.getSetCookie().find((c) => c.startsWith(`${name}=`)) ?? ''
 }
 
 // Hashing is the slow part of every fixture: one hash per password, reused.

@@ -8,7 +8,7 @@ import { assertMayInvite, assertMayManageInvites } from 'services/src/biz/policy
 import { seatAvailability } from 'services/src/biz/policy/seats'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
-import { sessionAnswer } from '../auth/session-answer'
+import { sessionAnswer, type AnswerContext } from '../auth/session-answer'
 import type { Person } from '../../types'
 
 /**
@@ -51,12 +51,14 @@ export const inviteController = new Elysia()
   )
   // A signed-in person joins the invite's org: a new membership for the SAME person (no second
   // sign-in), and a session there. Someone not signed in registers or signs in first.
-  .post('/invite/:code/accept', async ({ params: { code }, jwt, cookie: { auth }, user, person }) => {
+  .post('/invite/:code/accept', async (ctx: any) => {
+    const { params: { code }, user, person } = ctx
     if (!user && !person) throw new UnauthorizedError()
     if (!person) throw new IdentityError('not_a_person')
     const { member, org, identity } = await joinOrgByInvite(person as Person, code)
     const session = await landInOrg(member, identity, org)
-    return sessionAnswer(jwt, auth, session.claims, session.org)
+    // The tab's refresh family carries on into the new org (see `AnswerMode`).
+    return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')
   })
   .get(
     '/org/:orgId/invite',

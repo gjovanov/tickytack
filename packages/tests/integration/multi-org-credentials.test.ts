@@ -2,9 +2,9 @@
  * A person's own sign-in, through the real API (`createApp()`):
  *
  *   - changing the password (`POST /auth/password`), and the legacy copies that follow it;
- *   - the token version: after a change, every older token keeps its own org and loses its reach
- *     into the person's others;
- *   - identity-only tokens expire;
+ *   - the token version: after a change, every older token is over, on every route (the tab that
+ *     changed it carries on with a fresh one; see sessions.test.ts for the refresh families);
+ *   - identity-only tokens and org sessions expire;
  *   - joining or founding an org needs a sign-in the person owns (a password they chose, or a
  *     confirmed Google, GitHub or LinkedIn account).
  */
@@ -26,7 +26,8 @@ import {
 } from './support/multi-org'
 
 const { createApp } = await import('api/src/app')
-const call = caller(createApp())
+// Rate limits off: the limits have their own tests (rate-limit.test.ts).
+const call = caller(createApp({ rateLimit: false }))
 
 let vega: any, mars: any, jupiter: any
 let bossMars: any, bossJupiter: any
@@ -103,7 +104,7 @@ describe('changing your password', () => {
     expect(body.org.slug).toBe('vega')
     const claims = await verify(body.token)
     expect(claims).toMatchObject({ id: String(leoVega._id), orgId: String(vega._id), iid: String(leo._id), tv: 1 })
-    expect(authCookie(res)).toBe(`auth=${body.token}`)
+    expect(authCookie(res)).toBe('')
 
     const person = await Identity.findById(leo._id).lean()
     expect(person!.passwordSetBy).toBe('self')
@@ -147,12 +148,12 @@ describe('changing your password', () => {
     const claims = await verify(body.token)
     expect(claims).toMatchObject({ type: 'identity', iid: String(ivo._id), tv: 1 })
     expect(claims.orgId).toBeUndefined()
-    // Not put in the cookie, as no identity-only token is.
+    // No token goes into a cookie.
     expect(authCookie(res)).toBe('')
   })
 })
 
-describe('the token version: after a password change, older tokens keep their own org and nothing beyond it', () => {
+describe('the token version: after a password change, older tokens are over', () => {
   let pia: any, piaVega: any, piaMars: any
   let old: string, oldMars: string, fresh: string
 
@@ -175,13 +176,16 @@ describe('the token version: after a password change, older tokens keep their ow
     expect((await verify(fresh)).tv).toBe(1)
   })
 
-  it('an older token still opens its own org, as tokens always did', async () => {
+  it('an older token no longer opens even its own org: 401 session_expired (the tab tries its refresh session)', async () => {
     const me = await call('GET', '/api/auth/me', { token: old })
-    expect(me.status).toBe(200)
-    expect(((await me.json()) as any).org.slug).toBe('vega')
+    expect(me.status).toBe(401)
+    expect(((await me.json()) as any).code).toBe('session_expired')
+    const projects = await call('GET', `/api/org/${vega._id}/project`, { token: old })
+    expect(projects.status).toBe(401)
+    expect(((await projects.json()) as any).code).toBe('session_expired')
   })
 
-  it('but no longer acts as the person: 401 session_expired, and nothing is issued, founded or spent', async () => {
+  it('nor acts as the person: 401 session_expired, and nothing is issued, founded or spent', async () => {
     await refusal(await call('GET', '/api/auth/orgs', { token: old }), 401, 'session_expired')
     await refusal(await call('GET', '/api/auth/orgs', { token: oldMars }), 401, 'session_expired')
     await refusal(await call('POST', '/api/auth/switch', { token: old, body: { orgId: String(mars._id) } }), 401, 'session_expired')
@@ -210,7 +214,7 @@ describe('the token version: after a password change, older tokens keep their ow
     expect(await verify(((await switched.json()) as any).token)).toMatchObject({ id: String(piaMars._id), tv: 1 })
   })
 
-  it('a person switched off: every token of theirs loses its reach past its own org', async () => {
+  it('a person switched off: every token of theirs is over', async () => {
     const oda = await makePerson('oda@cred.test', 'oda-pass-1')
     const odaVega = await makeMember(oda, vega, { username: 'oda' })
     await makeMember(oda, mars, { username: 'oda' })
@@ -232,7 +236,7 @@ describe('identity-only tokens expire', () => {
     await makeMember(zed, mars, { username: 'zed' })
   })
 
-  it('a sign-in that must choose answers a token that lives 30 minutes; a session’s token is unchanged', async () => {
+  it('a sign-in that must choose answers a token that lives 30 minutes; an org session’s lives 15', async () => {
     const before = Math.floor(Date.now() / 1000)
     const choose = (await (await login('zed@cred.test', 'zed-pass-1')).json()) as any
     expect(choose.needsOrgChoice).toBe(true)
@@ -241,9 +245,11 @@ describe('identity-only tokens expire', () => {
     expect(claims.exp).toBeGreaterThanOrEqual(before + 30 * 60)
     expect(claims.exp).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 30 * 60)
 
-    // Org sessions keep what they always had (no expiry): their revocation is not part of this.
     const landed = (await (await login('zed', 'zed-pass-1', 'vega')).json()) as any
-    expect((await verify(landed.token)).exp).toBeUndefined()
+    const session = await verify(landed.token)
+    expect(session.exp).toBeGreaterThanOrEqual(before + 15 * 60)
+    expect(session.exp).toBeLessThanOrEqual(Math.floor(Date.now() / 1000) + 15 * 60)
+    expect(session.iat).toBeGreaterThanOrEqual(before)
   })
 
   it('an expired one is refused wherever a person acts', async () => {
@@ -259,7 +265,10 @@ describe('identity-only tokens expire', () => {
     ] as const) {
       const res = await call(method, path, { token: expired, body })
       expect(res.status).toBe(401)
-      expect(((await res.json()) as any).token).toBeUndefined()
+      const answer = (await res.json()) as any
+      expect(answer.token).toBeUndefined()
+      // Expired, not foreign: the tab renews it with its refresh session.
+      expect(answer.code).toBe('token_expired')
     }
     expect(await Org.exists({ slug: 'zed-late' })).toBeNull()
     expect((await Invite.findById(invite._id).lean())!.useCount).toBe(0)

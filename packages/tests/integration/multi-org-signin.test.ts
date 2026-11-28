@@ -12,11 +12,26 @@
  *   Lee    lee@legacy.test   a Jupiter user the migration has not linked yet
  */
 import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test'
-import { Identity } from 'db/src/models'
+import { Identity, Session } from 'db/src/models'
 import { createApp } from 'api/src/app'
-import { authCookie, caller, makeMember, makeOrg, makePerson, sessionClaims, sign, startDb, stopDb, verify } from './support/multi-org'
+import {
+  authCookie,
+  caller,
+  makeMember,
+  makeOrg,
+  makePerson,
+  refreshCookie,
+  sessionClaims,
+  setCookieLine,
+  sign,
+  startDb,
+  stopDb,
+  verify,
+} from './support/multi-org'
 
-const app = createApp()
+// Rate limits off: this file signs in far more often than one client may in a minute (the limits
+// have their own tests, in rate-limit.test.ts).
+const app = createApp({ rateLimit: false })
 const call = caller(app)
 
 let vega: any, mars: any, jupiter: any
@@ -73,7 +88,14 @@ describe('sign-in without an org', () => {
     expect(claims.id).toBe(String(quinnVega._id))
     expect(claims.iid).toBe(String(quinn._id))
     expect(claims.role).toBe('member')
-    expect(authCookie(res)).toBe(`auth=${body.token}`)
+    // A short-lived token for the tab, and the refresh session in an httpOnly cookie; no `auth`
+    // cookie any more.
+    expect(claims.exp - claims.iat).toBe(15 * 60)
+    expect(claims.sid).toBeString()
+    expect(body.expiresIn).toBe(15 * 60)
+    expect(authCookie(res)).toBe('')
+    expect(refreshCookie(res)).toMatch(/^ttt_refresh=[A-Za-z0-9_-]{43}$/)
+    expect(await Session.exists({ familyId: claims.sid, identityId: quinn._id })).toBeTruthy()
   })
 
   it('an email address, in any case, works the same', async () => {
@@ -96,7 +118,10 @@ describe('sign-in without an org', () => {
     expect(claims.iid).toBe(String(pat._id))
     expect(claims.id).toBeUndefined()
     expect(claims.orgId).toBeUndefined()
-    // The cookie keeps whatever session this browser already had.
+    // The password was proven: the browser's refresh session starts here, and the org the person
+    // picks continues it.
+    expect(claims.sid).toBeString()
+    expect(refreshCookie(res)).not.toBe('')
     expect(authCookie(res)).toBe('')
   })
 
@@ -121,6 +146,7 @@ describe('sign-in without an org', () => {
     expect(body.code).toBe('ambiguous_login')
     expect(body.token).toBeUndefined()
     expect(authCookie(res)).toBe('')
+    expect(refreshCookie(res)).toBe('')
     // A wrong password gets the same answer: the 409 does not confirm the password.
     const wrong = await login({ username: 'sam', password: 'not-it' })
     expect(wrong.status).toBe(409)
@@ -158,6 +184,7 @@ describe('sign-in without an org', () => {
       expect(res.status).toBe(401)
       expect(await res.json()).toEqual({ message: 'Invalid credentials', status: 401, code: 'invalid_credentials' })
       expect(authCookie(res)).toBe('')
+      expect(refreshCookie(res)).toBe('')
     }
   })
 
@@ -262,8 +289,20 @@ describe('switching orgs', () => {
     expect(claims.orgId).toBe(String(mars._id))
     expect(claims.role).toBe('member')
     expect(claims.iid).toBe(String(pat._id))
-    expect(authCookie(res)).toBe(`auth=${body.token}`)
+    expect(authCookie(res)).toBe('')
     expect(String((await Identity.findById(pat._id).lean())!.lastOrgId)).toBe(String(mars._id))
+  })
+
+  it('keeps the tab’s refresh family, sets no cookie, and never outlives the token it was given', async () => {
+    const signIn = await landed(await login({ username: 'pat', password: 'pat-secret-1', preferredOrgId: String(vega._id) }))
+    const res = await call('POST', '/api/auth/switch', { token: signIn.body.token, body: { orgId: String(mars._id) } })
+    const { claims } = await landed(res)
+    expect(claims.orgId).toBe(String(mars._id))
+    expect(claims.sid).toBe(signIn.claims.sid)
+    // The browser already holds this family's cookie: nothing to set.
+    expect(setCookieLine(res, 'ttt_refresh')).toBe('')
+    // ⚠ Only the refresh cookie renews time. A switch is not a way to extend a copied token.
+    expect(claims.exp).toBeLessThanOrEqual(signIn.claims.exp)
   })
 
   it('from the picker: an identity-only token switches in', async () => {
@@ -286,6 +325,7 @@ describe('switching orgs', () => {
       expect(body.code).toBe(code)
       expect(body.token).toBeUndefined()
       expect(authCookie(res)).toBe('')
+      expect(refreshCookie(res)).toBe('')
     })
   }
 
@@ -325,7 +365,7 @@ describe('switching orgs', () => {
 })
 
 describe('which token a request presents', () => {
-  it('a non-empty Bearer header beats the auth cookie', async () => {
+  it('the Bearer header, whatever an old auth cookie says', async () => {
     const marsToken = await sign(sessionClaims(patMars, pat._id))
     const vegaToken = await sign(sessionClaims(patVega, pat._id))
     const me = await call('GET', '/api/auth/me', { token: marsToken, cookie: `auth=${vegaToken}` })
@@ -337,18 +377,25 @@ describe('which token a request presents', () => {
     expect(vegaRoute.status).toBe(403)
   })
 
-  it('an invalid Bearer is not rescued by a valid cookie', async () => {
+  it('an invalid Bearer is refused, and says the tab may try its refresh session', async () => {
     const vegaToken = await sign(sessionClaims(patVega, pat._id))
     const res = await call('GET', '/api/auth/me', { token: 'not-a-jwt', cookie: `auth=${vegaToken}` })
     expect(res.status).toBe(401)
+    expect(((await res.json()) as any).code).toBe('session_expired')
   })
 
-  it('an empty Bearer, or none, falls back to the cookie', async () => {
+  it('the auth cookie of earlier releases is no credential at all, and is deleted', async () => {
     const vegaToken = await sign(sessionClaims(patVega, pat._id))
     const empty = await call('GET', '/api/auth/me', { headers: { authorization: 'Bearer ' }, cookie: `auth=${vegaToken}` })
-    expect(((await empty.json()) as any).org.slug).toBe('vega')
+    expect(empty.status).toBe(401)
     const cookieOnly = await call('GET', '/api/auth/me', { cookie: `auth=${vegaToken}` })
-    expect(((await cookieOnly.json()) as any).org.slug).toBe('vega')
+    expect(cookieOnly.status).toBe(401)
+    for (const res of [empty, cookieOnly]) {
+      // Deleted where it was set: `Path=/`.
+      expect(setCookieLine(res, 'auth')).toMatch(/^auth=; Max-Age=0; Path=\/;/)
+    }
+    const project = await call('GET', `/api/org/${vega._id}/project`, { cookie: `auth=${vegaToken}` })
+    expect(project.status).toBe(401)
   })
 
   it('an identity-only token reaches no org route and no /me', async () => {

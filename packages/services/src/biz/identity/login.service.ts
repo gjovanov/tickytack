@@ -195,6 +195,40 @@ export async function switchOrg(
   return landInOrg(member, identity, org)
 }
 
+/**
+ * Where a refresh lands: the org the tab asks for (`orgId`), checked as things are NOW, or, with
+ * none, the org picker (a person) or the one org (a membership not linked to a person). Refusals
+ * issue nothing: `not_a_member` (not theirs, not an org, gone) and `membership_deactivated`; the
+ * tab drops to the org picker. Not a sign-in: `lastLoginAt` and `lastOrgId` stay as they are.
+ *
+ * `principal` comes from the refresh family, already checked (`principalOf`): a person who is
+ * active and at the family's `tokenVersion`, or an active unlinked membership.
+ */
+export async function landingForRefresh(
+  principal: { identity: IIdentity; user?: undefined } | { identity?: undefined; user: IUser },
+  orgId?: string,
+): Promise<LoginResult> {
+  const wanted = orgId === undefined || orgId === '' ? undefined : String(orgId)
+  if (wanted !== undefined && !/^[a-f0-9]{24}$/i.test(wanted)) throw new IdentityError('not_a_member')
+
+  if (principal.user) {
+    const { user } = principal
+    if (wanted !== undefined && String(user.orgId) !== wanted) throw new IdentityError('not_a_member')
+    const org = await Org.findById(user.orgId).exec()
+    if (!org) throw new IdentityError('not_a_member')
+    return { kind: 'session', claims: tokenize(user, null), org: summary(org) }
+  }
+
+  const { identity } = principal
+  if (wanted === undefined) return { kind: 'choose', identity, memberships: await membershipsOf(identity._id) }
+  const member = await User.findOne({ identityId: identity._id, orgId: wanted }).exec()
+  if (!member) throw new IdentityError('not_a_member')
+  if (!member.isActive) throw new IdentityError('membership_deactivated')
+  const org = await Org.findById(wanted).exec()
+  if (!org) throw new IdentityError('not_a_member')
+  return { kind: 'session', claims: tokenize(member, identity), org: summary(org) }
+}
+
 export interface OrgListEntry extends OrgSummary {
   role: string
   current: boolean

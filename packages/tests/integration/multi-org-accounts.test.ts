@@ -29,7 +29,8 @@ mock.module('services/src/biz/email.service', () => ({
 }))
 
 const { createApp } = await import('api/src/app')
-const call = caller(createApp())
+// Rate limits off: the limits have their own tests (rate-limit.test.ts).
+const call = caller(createApp({ rateLimit: false }))
 
 let vega: any, mars: any
 let ann: any, annVega: any
@@ -68,7 +69,8 @@ describe('accepting an invitation as a signed-in person', () => {
     expect(claims.iid).toBe(String(ben._id))
     expect(claims.orgId).toBe(String(mars._id))
     expect(claims.role).toBe('manager')
-    expect(authCookie(res)).toBe(`auth=${body.token}`)
+    expect(claims.sid).toBeString()
+    expect(authCookie(res)).toBe('')
 
     const member = await User.findById(claims.id).lean()
     expect(String(member!.identityId)).toBe(String(ben._id))

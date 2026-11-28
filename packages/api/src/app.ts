@@ -1,9 +1,8 @@
 import { Elysia } from 'elysia'
-import { jwt } from '@elysiajs/jwt'
 import { cors } from '@elysiajs/cors'
 
 import logger from 'services/src/logger/logger'
-import { asSessionUser, pickSessionToken } from 'services/src/biz/session-token'
+import { asSessionUser, pickSessionToken, sidOf } from 'services/src/biz/session-token'
 import { asIdentityClaims } from 'services/src/biz/identity/session.service'
 import { FOREIGN_ORG_MESSAGE, isForeignOrg } from 'services/src/biz/tenant-guard'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
@@ -17,6 +16,7 @@ import UnauthorizedError from './errors/UnauthorizedError'
 
 import { healthController } from './controllers/health/health.controller'
 import { authController } from './controllers/auth/auth.controller'
+import { sessionController } from './controllers/auth/session.controller'
 import { oauthController } from './controllers/auth/oauth.controller'
 import { orgController } from './controllers/org/org.controller'
 import { userController } from './controllers/user/user.controller'
@@ -30,67 +30,139 @@ import { stripeController } from './controllers/stripe/stripe.controller'
 import { importController } from './controllers/import/import.controller'
 import { jiraController } from './controllers/jira/jira.controller'
 import { facebookController } from './controllers/facebook/facebook.controller'
-import { rateLimit } from './rate-limit'
+import { LEGACY_AUTH_COOKIE } from './controllers/auth/handoff-cookie'
+import { RateLimitError, rateLimitHeaders } from './rate-limit'
+import {
+  authFailureOf,
+  createSecurity,
+  recordAuthFailure,
+  type AuthFailure,
+  type Security,
+  type SecurityOptions,
+} from './security'
 
-import type { Person, UserTokenized } from './types'
+import type { Person, Presented, UserTokenized } from './types'
+
+export interface Authenticated {
+  user: UserTokenized | null
+  person: Person | null
+  presented: Presented | null
+}
+
+const NOBODY: Authenticated = { user: null, person: null, presented: null }
+
+/**
+ * The session a token speaks for, checked NOW: the signature and the expiry (`token_expired`),
+ * then the membership, the person, their `tokenVersion` and the refresh family
+ * (`session-validity.ts`; `session_expired`). The membership's role and names come from the
+ * database, not the token.
+ */
+export async function authenticate(security: Security, token: string): Promise<Authenticated | { failure: AuthFailure }> {
+  const verdict = security.tokens.verify(token)
+  if (!verdict.ok) return { failure: verdict.reason === 'expired' ? 'token_expired' : 'session_expired' }
+  const { payload } = verdict
+  const presented: Presented = { sid: sidOf(payload), exp: payload.exp as number }
+  const tv = typeof payload.tv === 'number' ? payload.tv : 0
+
+  const claims = asSessionUser(payload)
+  if (claims) {
+    const iid = typeof claims.iid === 'string' && claims.iid ? claims.iid : undefined
+    const current = await security.validator.check({ id: claims.id, orgId: claims.orgId, iid, tv, sid: presented.sid })
+    if (!current) return { failure: 'session_expired' }
+    const user: UserTokenized = {
+      id: claims.id,
+      orgId: claims.orgId,
+      email: current.email ?? claims.email,
+      username: current.username ?? claims.username,
+      firstName: current.firstName ?? claims.firstName,
+      lastName: current.lastName ?? claims.lastName,
+      role: current.role ?? claims.role,
+      ...(iid ? { iid, tv } : {}),
+    }
+    return { user, person: iid ? { iid, email: user.email, tv } : null, presented }
+  }
+
+  const chooser = asIdentityClaims(payload)
+  // Signed by us but neither kind of session (an OAuth pending token of an older release, say).
+  if (!chooser) return { failure: 'session_expired' }
+  const current = await security.validator.check({ type: 'identity', iid: chooser.iid, tv, sid: presented.sid })
+  if (!current) return { failure: 'session_expired' }
+  return { user: null, person: { iid: chooser.iid, email: chooser.email, tv }, presented }
+}
 
 /**
  * Who a request is, and the tenant guard.
  *
  * `user` is the org SESSION the request presents (one membership: `id`, `orgId`, `role`), or null.
  * `person` is the identity behind it, when the token names one: a session with `iid`, or the
- * identity-only token of someone choosing an org. A token without `iid` (issued before
- * identities, or for a membership not linked yet) is a session with no person: it reaches its own
- * org and nothing else.
+ * identity-only token of someone choosing an org. A token without `iid` (for a membership not
+ * linked yet) is a session with no person: it reaches its own org and nothing else. `presented`
+ * is the token's refresh family and expiry, for the routes that issue the next token.
+ *
+ * ⚠ EVERY request with a token is checked against the database (`authenticate`), within a 30 s
+ * cache: a deactivated membership or person, a password change, signing out everywhere and a
+ * revoked refresh family end the token's reach on every route, and the role a route reads is the
+ * membership's current one. A token that fails leaves the request with no session; the reason is
+ * recorded for the 401 a route then answers (`code`: `token_expired` or `session_expired`).
  *
  * ⚠ The tenant guard is here, applied to EVERY route that has an `orgId` path parameter, so no
  * controller has to remember it: no session is 401, a session for another org is 403. It runs as
  * part of `derive` (a transform), before body validation, so a foreign org learns nothing from
  * validation errors either.
+ *
+ * ⚠ Scoped (`as: 'scoped'`), so it reaches the routes of the app that uses it. A plain hook in a
+ * plugin is local to the plugin's own routes, which is exactly why the previous rate limiter never
+ * ran (see `rate-limit.ts`).
  */
-export const AuthService = new Elysia({ name: 'Service.Auth' })
-  .use(
-    jwt({
-      name: 'jwt',
-      secret: process.env.JWT_SECRET as string,
-    }),
-  )
-  .derive({ as: 'scoped' }, async ({ cookie, headers, jwt, params }) => {
-    const token = pickSessionToken(headers.authorization, cookie.auth?.value)
-    const payload = token ? await jwt.verify(token) : false
-    const user = asSessionUser(payload) as UserTokenized | null
-    const identityOnly = user ? null : asIdentityClaims(payload)
-    // What the token says about its person. `tv` is checked against the person as they are now
-    // only where the token acts as the person (`currentPerson`); a missing one is 0.
-    const tvOf = (claims: { tv?: unknown }) => (typeof claims.tv === 'number' ? claims.tv : 0)
-    const person: Person | null = user?.iid
-      ? { iid: user.iid, email: user.email, tv: tvOf(user) }
-      : identityOnly
-        ? { iid: identityOnly.iid, email: identityOnly.email, tv: tvOf(identityOnly) }
-        : null
+export function authService(security: Security) {
+  return new Elysia()
+    .derive({ as: 'scoped' }, async ({ cookie, headers, params, request, set }): Promise<Authenticated & { security: Security }> => {
+      // The 24-day `auth` cookie of earlier releases is read by nothing now: delete it.
+      if (cookie[LEGACY_AUTH_COOKIE]?.value) cookie[LEGACY_AUTH_COOKIE].remove()
 
-    const orgId = (params as Record<string, string | undefined> | undefined)?.orgId
-    if (orgId !== undefined) {
-      if (!user) throw new UnauthorizedError()
-      if (isForeignOrg(user, orgId)) throw new ForbiddenError(FOREIGN_ORG_MESSAGE)
-    }
+      let auth = NOBODY
+      const token = pickSessionToken(headers.authorization)
+      if (token) {
+        const result = await authenticate(security, token)
+        if ('failure' in result) recordAuthFailure(request, result.failure)
+        else auth = result
+      }
 
-    return { user, person }
-  })
-  .macro(({ onBeforeHandle }) => ({
-    isSignIn() {
-      onBeforeHandle(({ user, error }) => {
-        if (!user) return error(401)
-      })
-    },
-  }))
+      // Every authenticated request counts against its person (or membership): 300 a minute.
+      if (auth.user || auth.person) {
+        const key = auth.person ? `p:${auth.person.iid}` : `u:${auth.user!.id}`
+        rateLimitHeaders(set.headers, security.limiter.hit('api', key))
+      }
+
+      const orgId = (params as Record<string, string | undefined> | undefined)?.orgId
+      if (orgId !== undefined) {
+        if (!auth.user) throw new UnauthorizedError()
+        if (isForeignOrg(auth.user, orgId)) throw new ForbiddenError(FOREIGN_ORG_MESSAGE)
+      }
+
+      // The app's security state, for the routes that issue tokens and count requests. Handed over
+      // here rather than with `decorate`: Elysia deep-merges decorators on every `group`/`use`, and
+      // walking live state (counters, caches, getters) is not something it can do safely.
+      return { ...auth, security }
+    })
+    .macro(({ onBeforeHandle }) => ({
+      isSignIn() {
+        // Thrown, not `error(401)`: the error handler adds why the session failed (`code`).
+        onBeforeHandle(({ user }) => {
+          if (!user) throw new UnauthorizedError()
+        })
+      },
+    }))
+}
 
 /**
  * The API, without a database connection, static files or a listening socket: `index.ts` adds
- * those for the server, and the integration tests mount this as it is.
+ * those for the server, and the integration tests mount this as it is. Each app has its own
+ * security state (`security.ts`): rate-limit counters, the session-validity cache, the clock.
  */
-export function createApp() {
-  return new Elysia({ serve: { reusePort: true }, aot: true })
+export function createApp(opts: SecurityOptions = {}) {
+  const security = createSecurity(opts)
+  const app = new Elysia({ serve: { reusePort: true }, aot: true })
     .error({
       BadRequestError,
       ForbiddenError,
@@ -98,6 +170,15 @@ export function createApp() {
       UnauthorizedError,
     })
     .onError(({ code, error, set, request }) => {
+      if (error instanceof RateLimitError) {
+        set.status = 429
+        set.headers['Retry-After'] = String(error.retryAfterSeconds)
+        set.headers['X-RateLimit-Limit'] = String(error.limit)
+        set.headers['X-RateLimit-Remaining'] = '0'
+        set.headers['X-RateLimit-Reset'] = String(Math.ceil(error.resetAt / 1000))
+        return { message: error.message, status: 429, code: 'rate_limited' }
+      }
+
       // ⚠ Before the switch: these carry their own `code` (the refusal, e.g. `not_a_member`), and
       // Elysia hands an error's own `code` to this hook in place of the registered name.
       if (error instanceof IdentityError || error instanceof LoginRefusedError || error instanceof PolicyError) {
@@ -117,6 +198,13 @@ export function createApp() {
           break
         }
         case 'UnauthorizedError': {
+          // A token was presented and failed: say why, so the tab knows whether to refresh.
+          const failure = authFailureOf(request)
+          if (failure) {
+            const refusal = new IdentityError(failure)
+            set.status = 401
+            return { message: refusal.message, status: 401, code: failure }
+          }
           status = 401
           message = error.message
           break
@@ -147,18 +235,12 @@ export function createApp() {
       set.status = status
       return { message, status }
     })
-    .use(
-      jwt({
-        name: 'jwt',
-        secret: process.env.JWT_SECRET as string,
-      }),
-    )
-    .use(AuthService)
+    .use(authService(security))
     .use(
       cors({
         origin: process.env.NODE_ENV === 'production' ? ['https://tickytack.app'] : true,
         credentials: true,
-        exposeHeaders: ['Content-Disposition'],
+        exposeHeaders: ['Content-Disposition', 'Retry-After'],
       }),
     )
     .onBeforeHandle(({ set }) => {
@@ -173,8 +255,8 @@ export function createApp() {
     .group('/api', (app) =>
       app
         .use(healthController)
-        .use(rateLimit({ name: 'auth', max: 20, windowMs: 60 * 1000 }))
         .use(authController)
+        .use(sessionController)
         .use(oauthController)
         .use(orgController)
         .use(userController)
@@ -189,4 +271,6 @@ export function createApp() {
         .use(jiraController)
         .use(facebookController),
     )
+  // The same state, for the server's startup checks and for tests (counters, cache, clock).
+  return Object.assign(app, { security })
 }
