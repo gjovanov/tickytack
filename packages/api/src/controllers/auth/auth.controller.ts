@@ -130,15 +130,16 @@ export const authController = new Elysia({ prefix: '/auth' })
     authRegister.schema,
   )
   // Password sign-in. Limited per client (10 a minute) and per identifier typed (5 a minute),
-  // before any password is verified.
+  // before any password is verified. Only the client's count is told: how many tries a name has
+  // left would say whether someone else has been trying it.
   .post(
     authLogin.path,
     async (ctx: any) => {
       const { body, request, set } = ctx
       const security: Security = ctx.security
       const perClient = security.limiter.hit('login-ip', security.clientKey(request))
-      const perName = security.limiter.hit('login-id', identifierKey(body.username))
-      rateLimitHeaders(set.headers, perClient, perName)
+      security.limiter.hit('login-id', identifierKey(body.username))
+      rateLimitHeaders(set.headers, perClient)
       const result = await login({
         username: body.username,
         password: body.password,
@@ -307,11 +308,11 @@ export const authController = new Elysia({ prefix: '/auth' })
   .post(
     authPassword.path,
     async (ctx: any) => {
-      const { body, user, person, presented, set } = ctx
+      const { body, user, person, presented } = ctx
       const security: Security = ctx.security
       if (!user && !person) throw new UnauthorizedError()
       if (!person) throw new IdentityError('not_a_person')
-      rateLimitHeaders(set.headers, security.limiter.hit('password-change', `p:${person.iid}`))
+      security.limiter.hit('password-change', `p:${person.iid}`)
       const identity = await changePassword(person as Person, body.currentPassword, body.newPassword)
       const iid = String(identity._id)
       await endSessionsForNewPassword({ identityId: iid, tokenVersion: identity.tokenVersion ?? 0 }, 'password_changed', presented?.sid)

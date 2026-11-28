@@ -81,12 +81,19 @@ async function issueAndSend(identity: Pick<IIdentity, '_id' | 'email' | 'firstNa
  * ⚠ A person founded by a provider sign-in on an address nobody verified gets no link here:
  * reading that inbox proves nothing about them. Signed in, they can ask for one ("Set a password",
  * `sendPasswordLink`): the session proves the person, and the link then proves the address.
+ *
+ * `mayEmail`: may one more link go to this address now (the inbox's cap)? Asked only for a link
+ * that would go out, so only links sent count, and a "no" is silent like the rest.
  */
-export async function requestPasswordLink(email: unknown, opts: { locale?: unknown; acceptLanguage?: string | null } = {}) {
+export async function requestPasswordLink(
+  email: unknown,
+  opts: { locale?: unknown; acceptLanguage?: string | null; mayEmail?: (address: string) => boolean } = {},
+) {
   const address = typeof email === 'string' ? normalizeEmail(email) : ''
   // `+password` only to say "reset" rather than "set" in the email.
   const identity = address ? await Identity.findOne({ email: address }).select('+password').exec() : null
   if (!identity || !identity.isActive || !claimableByAddress(identity)) return
+  if (opts.mayEmail && !opts.mayEmail(identity.email)) return
   inBackground(issueAndSend(identity, pickLocale(opts.locale, opts.acceptLanguage)))
 }
 

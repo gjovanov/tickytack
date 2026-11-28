@@ -127,8 +127,9 @@ test.describe('Security Headers', () => {
 })
 
 test.describe('Rate Limiting', () => {
-  // A limited endpoint answers where its caller stands, for the tightest of its limits:
-  // X-RateLimit-Limit, -Remaining and -Reset (epoch seconds); past it, 429 with Retry-After.
+  // A limited endpoint answers where its CLIENT stands (its address's own count): X-RateLimit-Limit,
+  // -Remaining and -Reset (epoch seconds); past it, 429 with Retry-After. Never the count of a
+  // username or email address, which would tell whether someone else has been trying it.
   // The e2e API runs with RATE_LIMIT_SCALE (playwright.config.ts): not the production numbers.
   test('auth endpoints return rate limit headers', async ({ request }) => {
     const response = await request.post('/api/auth/login/', {
@@ -147,7 +148,8 @@ test.describe('Rate Limiting', () => {
   })
 
   test('every request counts against its limit', async ({ request }) => {
-    // An address nobody has: no email is sent, and its own limit is the tightest.
+    // An address nobody has: no email is sent. The count is this client's, which earlier tests
+    // have used too (one worker, so nothing runs in between): each request takes exactly one.
     const email = `nobody-${Date.now()}@e2e.invalid`
     const ask = () => request.post('/api/auth/password/forgot', { data: { email } })
     const first = await ask()
@@ -155,8 +157,11 @@ test.describe('Rate Limiting', () => {
     expect(first.status()).toBe(202)
     expect(second.status()).toBe(202)
     const limit = Number(first.headers()['x-ratelimit-limit'])
-    expect(Number(first.headers()['x-ratelimit-remaining'])).toBe(limit - 1)
-    expect(Number(second.headers()['x-ratelimit-remaining'])).toBe(limit - 2)
+    expect(Number.isInteger(limit) && limit > 0).toBe(true)
+    expect(Number(second.headers()['x-ratelimit-limit'])).toBe(limit)
+    const remaining = Number(first.headers()['x-ratelimit-remaining'])
+    expect(remaining).toBeLessThan(limit)
+    expect(Number(second.headers()['x-ratelimit-remaining'])).toBe(remaining - 1)
     expect(await second.json()).toEqual(await first.json())
   })
 })

@@ -1,5 +1,5 @@
 import { Elysia } from 'elysia'
-import { currentPerson, IdentityError, normalizeEmail } from 'services/src/biz/identity/identity.service'
+import { currentPerson, IdentityError } from 'services/src/biz/identity/identity.service'
 import {
   FORGOT_ANSWER,
   requestPasswordLink,
@@ -20,17 +20,21 @@ import { clearRefreshCookie } from './session-answer'
 export const passwordController = new Elysia({ prefix: '/auth' })
   /**
    * "Forgot password?". The same 202 for every address, known or not, active or not, and about
-   * the same time: the email is issued in the background. Limited per client (20 an hour) and per
-   * address (3 an hour), so it cannot be used to flood someone's inbox.
+   * the same time: the email is issued in the background. Limited per client (20 an hour: a 429,
+   * like any limit), and per address the link would go to (3 links an hour), so it cannot be used
+   * to flood someone's inbox. Past that cap nothing more is sent, and the answer is the same 202:
+   * a 429 would tell anyone that the address was asked for.
    */
   .post(
     authForgotPassword.path,
     async ({ body, headers, request, set, security }: any) => {
       const s = security as Security
-      const perClient = s.limiter.hit('forgot-ip', s.clientKey(request))
-      const perAddress = s.limiter.hit('forgot-address', normalizeEmail(body.email) || '-')
-      rateLimitHeaders(set.headers, perClient, perAddress)
-      await requestPasswordLink(body.email, { locale: body.locale, acceptLanguage: headers['accept-language'] })
+      rateLimitHeaders(set.headers, s.limiter.hit('forgot-ip', s.clientKey(request)))
+      await requestPasswordLink(body.email, {
+        locale: body.locale,
+        acceptLanguage: headers['accept-language'],
+        mayEmail: (address) => s.limiter.admit('forgot-address', address),
+      })
       set.status = 202
       return { message: FORGOT_ANSWER }
     },
@@ -55,7 +59,8 @@ export const passwordController = new Elysia({ prefix: '/auth' })
   )
   /**
    * "Set a password" in the account menu, for a person who signs in through a provider: the same
-   * link, to their own address. Counted against that address like "Forgot password?".
+   * link, to their own address. Counted against that address like "Forgot password?"; past the
+   * cap, a 429 (it is the signed-in person's own address).
    */
   .post(
     authPasswordLink.path,
@@ -66,7 +71,7 @@ export const passwordController = new Elysia({ prefix: '/auth' })
         throw new IdentityError('not_a_person')
       }
       const identity = await currentPerson(person as Person, { password: true })
-      rateLimitHeaders(set.headers, s.limiter.hit('forgot-address', identity.email))
+      s.limiter.hit('forgot-address', identity.email)
       sendPasswordLink(identity, { locale: body?.locale, acceptLanguage: headers['accept-language'] })
       set.status = 202
       return { message: 'We have sent you a link to set a password. It expires in 60 minutes.', email: identity.email }

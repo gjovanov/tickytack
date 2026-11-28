@@ -10,12 +10,17 @@
  * the proxy saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry. The tests hand the
  * app the socket address the way `index.ts` does (`registerSocketAddress`), and the proxy is
  * production's: nginx in front of a NodePort, so every socket is a 10.x node address.
+ *
+ * And what is told: `X-RateLimit-*` only for a bucket keyed on the client's address. Never for a
+ * typed username or email address, nor for a person or a refresh family.
  */
 import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test'
+import { IdentityToken } from 'db/src/models'
 import { createApp } from 'api/src/app'
 import { normalizeAddress, parseTrustedProxies, registerSocketAddress } from 'api/src/client-address'
-import { LIMITS, RateLimiter, RateLimitError, rateLimitScale } from 'api/src/rate-limit'
-import { makeMember, makeOrg, makePerson, sessionClaims, setCookieLine, sign, startDb, stopDb } from './support/multi-org'
+import { disclosed, LIMITS, RateLimiter, RateLimitError, rateLimitHeaders, rateLimitScale, SCOPE } from 'api/src/rate-limit'
+import { flushPasswordLinks } from 'services/src/biz/identity/password-link.service'
+import { makeMember, makeOrg, makePerson, setCookieLine, startDb, stopDb } from './support/multi-org'
 
 let clock = Date.now()
 const app = createApp({ trustedProxies: '10.0.0.0/8', rateLimitScale: 1, now: () => clock })
@@ -45,13 +50,27 @@ function from(
 const login = (socket: string, username: string, password = 'wrong-password', via: { xff?: string; realIp?: string } = {}) =>
   from(socket, 'POST', '/api/auth/login', { body: { username, password }, ...via })
 
-async function expect429(res: Response, limit: number) {
+const NUMBERS = ['x-ratelimit-limit', 'x-ratelimit-remaining', 'x-ratelimit-reset']
+
+/** No `X-RateLimit-*` at all on this answer. */
+function expectUntold(res: Response) {
+  for (const name of NUMBERS) expect(res.headers.get(name)).toBeNull()
+}
+
+/**
+ * A 429 with `Retry-After`. `limit`: the bucket's, told in `X-RateLimit-*` (a bucket keyed on the
+ * client's address); `null`: a bucket that is never told.
+ */
+async function expect429(res: Response, limit: number | null) {
   expect(res.status).toBe(429)
   const retryAfter = Number(res.headers.get('retry-after'))
   expect(Number.isInteger(retryAfter)).toBe(true)
   expect(retryAfter).toBeGreaterThan(0)
-  expect(res.headers.get('x-ratelimit-limit')).toBe(String(limit))
-  expect(res.headers.get('x-ratelimit-remaining')).toBe('0')
+  if (limit === null) expectUntold(res)
+  else {
+    expect(res.headers.get('x-ratelimit-limit')).toBe(String(limit))
+    expect(res.headers.get('x-ratelimit-remaining')).toBe('0')
+  }
   expect(((await res.json()) as any).code).toBe('rate_limited')
   return retryAfter
 }
@@ -90,22 +109,34 @@ describe('password sign-in', () => {
     expect((await login('203.0.113.10', 'nobody-11')).status).toBe(401)
   })
 
-  it('5 a minute per identifier typed, from anywhere, in any case', async () => {
-    for (let i = 0; i < 5; i++) expect((await login(`198.51.100.${i + 1}`, 'Ada@Limit.test')).status).toBe(401)
-    await expect429(await login('198.51.100.99', ' ada@LIMIT.test '), 5)
+  it('5 a minute per identifier typed, from anywhere, in any case; its count never told', async () => {
+    for (let i = 0; i < 5; i++) {
+      const res = await login(`198.51.100.${i + 1}`, 'Ada@Limit.test')
+      expect(res.status).toBe(401)
+      // Each answer tells its own client's count (a new address: 9 left), not the name's.
+      expect(res.headers.get('x-ratelimit-remaining')).toBe('9')
+    }
+    // The 429 waits out the whole window, however long ago the name was first tried in it.
+    clock += 20_000
+    expect(await expect429(await login('198.51.100.99', ' ada@LIMIT.test '), null)).toBe(60)
     // Even the right password waits: the limit comes before the password is looked at.
-    await expect429(await login('198.51.100.98', 'ada@limit.test', 'ada-pass-1'), 5)
+    await expect429(await login('198.51.100.98', 'ada@limit.test', 'ada-pass-1'), null)
     expect((await login('198.51.100.97', 'someone-else')).status).toBe(401)
     clock += 60_000
     expect((await login('198.51.100.96', 'ada@limit.test', 'ada-pass-1')).status).toBe(200)
   })
 
-  it('every answer says how many are left', async () => {
+  it('every answer says how many its client has left, and nothing about the name', async () => {
     clock += 60_000
     const res = await login('203.0.113.20', 'fresh-name')
-    expect(res.headers.get('x-ratelimit-limit')).toBe('5')
-    expect(res.headers.get('x-ratelimit-remaining')).toBe('4')
+    expect(res.headers.get('x-ratelimit-limit')).toBe('10')
+    expect(res.headers.get('x-ratelimit-remaining')).toBe('9')
     expect(Number(res.headers.get('x-ratelimit-reset'))).toBeGreaterThan(clock / 1000)
+    // Someone else has tried this name three times: a new client cannot tell.
+    for (let i = 0; i < 3; i++) await login('203.0.113.21', 'shared-name')
+    const other = await login('203.0.113.22', 'shared-name')
+    expect(other.headers.get('x-ratelimit-limit')).toBe('10')
+    expect(other.headers.get('x-ratelimit-remaining')).toBe('9')
   })
 })
 
@@ -197,11 +228,45 @@ describe('the address parser', () => {
 describe('forgot password', () => {
   const forgot = (socket: string, email: string) => from(socket, 'POST', '/api/auth/password/forgot', { body: { email } })
 
-  it('3 an hour per address, from anywhere', async () => {
-    for (let i = 0; i < 3; i++) expect((await forgot(`192.0.2.${i + 1}`, 'ada@limit.test')).status).toBe(202)
-    const retryAfter = await expect429(await forgot('192.0.2.50', 'ADA@limit.test'), 3)
-    expect(retryAfter).toBeGreaterThan(60)
-    expect((await forgot('192.0.2.51', 'someone@limit.test')).status).toBe(202)
+  /** The person's unused link: each one sent replaces the one before. */
+  const linkOf = async (identityId: unknown) => {
+    await flushPasswordLinks()
+    return String((await IdentityToken.findOne({ identityId, purpose: 'set-password', usedAt: null }).lean())?._id)
+  }
+
+  it('3 links an hour per address, from anywhere; past that the same 202, and nothing sent', async () => {
+    const first = await forgot('192.0.2.1', 'ada@limit.test')
+    expect(first.status).toBe(202)
+    const answer = await first.json()
+    const links = [await linkOf(ada._id)]
+    for (let i = 2; i <= 3; i++) {
+      expect((await forgot(`192.0.2.${i}`, 'ada@limit.test')).status).toBe(202)
+      links.push(await linkOf(ada._id))
+    }
+    expect(new Set(links).size).toBe(3)
+
+    // The fourth is answered like any other: a 429 would tell anyone the address was asked for.
+    const fourth = await forgot('192.0.2.50', 'ADA@limit.test')
+    expect(fourth.status).toBe(202)
+    expect(await fourth.json()).toEqual(answer)
+    expect(fourth.headers.get('retry-after')).toBeNull()
+    expect(await linkOf(ada._id)).toBe(links[2])
+
+    // Only links sent are counted: an address nobody has is never kept, so it costs nothing.
+    app.security.limiter.sweep()
+    const held = app.security.limiter.size
+    for (let i = 0; i < 5; i++) expect((await forgot('192.0.2.51', 'nobody@limit.test')).status).toBe(202)
+    expect(app.security.limiter.size).toBe(held + 1) // the client's window, nothing more
+
+    clock += 60 * 60_000
+    await forgot('192.0.2.52', 'ada@limit.test')
+    expect(await linkOf(ada._id)).not.toBe(links[2])
+  })
+
+  it('the answer tells its client’s count, never the address’s', async () => {
+    const res = await forgot('192.0.2.150', 'ada@limit.test')
+    expect(res.headers.get('x-ratelimit-limit')).toBe('20')
+    expect(res.headers.get('x-ratelimit-remaining')).toBe('19')
   })
 
   it('20 an hour per client address', async () => {
@@ -222,9 +287,10 @@ describe('refreshing', () => {
     for (let i = 0; i < 60; i++) {
       const res = await next()
       expect(res.status).toBe(200)
+      expectUntold(res)
       cookie = setCookieLine(res, 'ttt_refresh').split(';')[0]
     }
-    await expect429(await next(), 60)
+    await expect429(await next(), null)
   })
 
   it('cookies that name no session are guesses, limited per client', async () => {
@@ -250,15 +316,21 @@ describe('the other public auth endpoints', () => {
 describe('the authenticated API', () => {
   it('300 a minute per person, on every route', async () => {
     clock += 60_000
-    const token = await sign(sessionClaims(adaVega, ada._id))
+    // Signed in through the API, so the token runs on this file's clock (which is ahead by now).
+    const signedIn = await login('203.0.113.99', 'ada', 'ada-pass-1')
+    expect(signedIn.status).toBe(200)
+    const token = ((await signedIn.json()) as any).token
     const projects = `/api/org/${vega._id}/project`
     for (let batch = 0; batch < 30; batch++) {
       const answers = await Promise.all(Array.from({ length: 10 }, () => from('203.0.113.100', 'GET', projects, { token })))
-      for (const res of answers) expect(res.status).toBe(200)
+      for (const res of answers) {
+        expect(res.status).toBe(200)
+        expectUntold(res)
+      }
     }
-    await expect429(await from('203.0.113.101', 'GET', '/api/auth/me', { token }), 300)
+    await expect429(await from('203.0.113.101', 'GET', '/api/auth/me', { token }), null)
     // Not per address: the same person from elsewhere is the same person.
-    await expect429(await from('203.0.113.102', 'GET', projects, { token }), 300)
+    await expect429(await from('203.0.113.102', 'GET', projects, { token }), null)
     clock += 60_000
     expect((await from('203.0.113.100', 'GET', projects, { token })).status).toBe(200)
   })
@@ -294,6 +366,46 @@ describe('the limiter itself', () => {
       }
       expect(thrown).toBeInstanceOf(RateLimitError)
       expect((thrown as RateLimitError).retryAfterSeconds).toBe(45)
+    } finally {
+      limiter.stop()
+    }
+  })
+
+  it('tells only the buckets keyed on the client; a name’s refusal waits its whole window', () => {
+    expect(Object.keys(SCOPE).sort()).toEqual(Object.keys(LIMITS).sort())
+    expect((Object.keys(LIMITS) as Array<keyof typeof LIMITS>).filter(disclosed).sort()).toEqual([
+      'auth-public',
+      'forgot-ip',
+      'login-ip',
+    ])
+    let now = 1_000_000
+    const limiter = new RateLimiter({ now: () => now, scale: 1 })
+    try {
+      const headers: Record<string, string> = {}
+      rateLimitHeaders(headers, limiter.hit('login-id', 'name'), limiter.hit('api', 'person'), limiter.hit('refresh', 'family'))
+      expect(headers).toEqual({})
+      rateLimitHeaders(headers, limiter.hit('login-ip', 'client'), limiter.hit('login-id', 'name'))
+      expect(headers).toMatchObject({ 'X-RateLimit-Limit': '10', 'X-RateLimit-Remaining': '9' })
+
+      for (let i = 0; i < 3; i++) limiter.hit('login-id', 'name')
+      now += 40_000
+      let thrown: unknown
+      try {
+        limiter.hit('login-id', 'name')
+      } catch (err) {
+        thrown = err
+      }
+      expect((thrown as RateLimitError).retryAfterSeconds).toBe(60)
+    } finally {
+      limiter.stop()
+    }
+  })
+
+  it('admit counts like hit, and says no instead of throwing', () => {
+    const limiter = new RateLimiter({ scale: 1 })
+    try {
+      expect([1, 2, 3, 4].map(() => limiter.admit('forgot-address', 'a@limit.test'))).toEqual([true, true, true, false])
+      expect(limiter.admit('forgot-address', 'b@limit.test')).toBe(true)
     } finally {
       limiter.stop()
     }

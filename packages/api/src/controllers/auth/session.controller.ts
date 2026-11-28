@@ -89,7 +89,8 @@ export const sessionController = new Elysia({ prefix: '/auth' })
         throw new IdentityError('session_expired')
       }
       const { session } = located
-      rateLimitHeaders(set.headers, security.limiter.hit('refresh', session.familyId))
+      // Per family: counted, not told (`rate-limit.ts`).
+      security.limiter.hit('refresh', session.familyId)
 
       if (!located.current && !withinGrace(session)) {
         await endFamily(answer, session.familyId, 'reuse')

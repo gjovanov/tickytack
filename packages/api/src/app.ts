@@ -32,7 +32,7 @@ import { importController } from './controllers/import/import.controller'
 import { jiraController } from './controllers/jira/jira.controller'
 import { facebookController } from './controllers/facebook/facebook.controller'
 import { LEGACY_AUTH_COOKIE } from './controllers/auth/handoff-cookie'
-import { RateLimitError, rateLimitHeaders } from './rate-limit'
+import { RateLimitError, rateLimitRefusalHeaders } from './rate-limit'
 import {
   authFailureOf,
   createSecurity,
@@ -117,7 +117,7 @@ export async function authenticate(security: Security, token: string): Promise<A
  */
 export function authService(security: Security) {
   return new Elysia()
-    .derive({ as: 'scoped' }, async ({ cookie, headers, params, request, set }): Promise<Authenticated & { security: Security }> => {
+    .derive({ as: 'scoped' }, async ({ cookie, headers, params, request }): Promise<Authenticated & { security: Security }> => {
       // The 24-day `auth` cookie of earlier releases is read by nothing now: delete it.
       if (cookie[LEGACY_AUTH_COOKIE]?.value) cookie[LEGACY_AUTH_COOKIE].remove()
 
@@ -129,10 +129,10 @@ export function authService(security: Security) {
         else auth = result
       }
 
-      // Every authenticated request counts against its person (or membership): 300 a minute.
+      // Every authenticated request counts against its person (or membership): 300 a minute. Not
+      // told on every answer (`rate-limit.ts`); past it, a 429 with `Retry-After`.
       if (auth.user || auth.person) {
-        const key = auth.person ? `p:${auth.person.iid}` : `u:${auth.user!.id}`
-        rateLimitHeaders(set.headers, security.limiter.hit('api', key))
+        security.limiter.hit('api', auth.person ? `p:${auth.person.iid}` : `u:${auth.user!.id}`)
       }
 
       const orgId = (params as Record<string, string | undefined> | undefined)?.orgId
@@ -173,10 +173,7 @@ export function createApp(opts: SecurityOptions = {}) {
     .onError(({ code, error, set, request }) => {
       if (error instanceof RateLimitError) {
         set.status = 429
-        set.headers['Retry-After'] = String(error.retryAfterSeconds)
-        set.headers['X-RateLimit-Limit'] = String(error.limit)
-        set.headers['X-RateLimit-Remaining'] = '0'
-        set.headers['X-RateLimit-Reset'] = String(Math.ceil(error.resetAt / 1000))
+        rateLimitRefusalHeaders(set.headers, error)
         return { message: error.message, status: 429, code: 'rate_limited' }
       }
 

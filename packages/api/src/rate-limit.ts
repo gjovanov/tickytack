@@ -10,8 +10,14 @@
  * scoped to the whole app. The tests prove it on the real routes, N+1 times.
  *
  * Keys are client addresses (`client-address.ts`), typed identifiers, refresh families or people,
- * per bucket. Memory is bounded: each bucket holds at most `maxKeys` windows, expired windows are
- * swept every minute, and a full bucket drops its oldest window first.
+ * per bucket (`SCOPE`). Memory is bounded: each bucket holds at most `maxKeys` windows, expired
+ * windows are swept every minute, and a full bucket drops its oldest window first.
+ *
+ * ⚠ Only a bucket keyed on the CLIENT's address is told (`X-RateLimit-*`): its count is the
+ * caller's own. A bucket keyed on a typed username or email address counts every try on it, from
+ * anyone, so its numbers would tell anyone whether, and how often, that name was tried. Its 429
+ * carries `Retry-After` alone, and that is the whole window, not when the first of those tries was.
+ * Person and family buckets are not told either, so the headers mean one thing on every answer.
  *
  * ⚠ SINGLE REPLICA. Counters live in this process; with N replicas a client gets N times the
  * limit. TickyTack runs one replica (`replicas: 1` in tickytack-deploy).
@@ -34,7 +40,8 @@ export const LIMITS = {
   'login-ip': { max: 10, windowMs: MINUTE },
   /** Password sign-in, per identifier typed (username or email, any case). */
   'login-id': { max: 5, windowMs: MINUTE },
-  /** "Forgot password" and "Set a password", per address the link would go to. */
+  /** Set-password links sent, per address they go to: the inbox's cap. "Forgot password?" past it
+   * sends nothing and says nothing (`admit`); "Set a password", signed in, is a 429. */
   'forgot-address': { max: 3, windowMs: HOUR },
   /** "Forgot password", per client address. */
   'forgot-ip': { max: 20, windowMs: HOUR },
@@ -51,6 +58,21 @@ export const LIMITS = {
 
 export type Bucket = keyof typeof LIMITS
 
+/** What each bucket's key is. Only `client` buckets are told (see the top of this file). */
+export const SCOPE: Record<Bucket, 'client' | 'name' | 'person' | 'family'> = {
+  'login-ip': 'client',
+  'login-id': 'name',
+  'forgot-address': 'name',
+  'forgot-ip': 'client',
+  refresh: 'family',
+  'auth-public': 'client',
+  'password-change': 'person',
+  api: 'person',
+}
+
+/** May the caller be told this bucket's numbers (`X-RateLimit-*`)? Only when they are its own. */
+export const disclosed = (bucket: Bucket): boolean => SCOPE[bucket] === 'client'
+
 /** Thrown by `hit()`; `createApp`'s error handler answers 429 with `Retry-After`. */
 export class RateLimitError extends Error {
   constructor(
@@ -66,6 +88,7 @@ export class RateLimitError extends Error {
 }
 
 export interface HitResult {
+  bucket: Bucket
   limit: number
   remaining: number
   /** Epoch ms when the window ends. */
@@ -85,13 +108,33 @@ export function rateLimitScale(value: string | undefined = process.env.RATE_LIMI
 
 type Headers = Record<string, string | number | undefined>
 
-/** `X-RateLimit-*` for the tightest of several hits (the one with the fewest requests left). */
+const NUMBERS = ['X-RateLimit-Limit', 'X-RateLimit-Remaining', 'X-RateLimit-Reset'] as const
+
+/**
+ * `X-RateLimit-*` for the tightest of the hits the caller may be told about (`disclosed`): the
+ * others are left out, whatever is passed.
+ */
 export function rateLimitHeaders(headers: Headers, ...results: Array<HitResult | null | undefined>): void {
-  const tightest = results.filter((r): r is HitResult => !!r).sort((a, b) => a.remaining - b.remaining)[0]
+  const tightest = results
+    .filter((r): r is HitResult => !!r && disclosed(r.bucket))
+    .sort((a, b) => a.remaining - b.remaining)[0]
   if (!tightest) return
   headers['X-RateLimit-Limit'] = String(tightest.limit)
   headers['X-RateLimit-Remaining'] = String(tightest.remaining)
   headers['X-RateLimit-Reset'] = String(Math.ceil(tightest.resetAt / 1000))
+}
+
+/** The 429's headers: `Retry-After`, and the numbers only for a bucket that may be told. */
+export function rateLimitRefusalHeaders(headers: Headers, refusal: RateLimitError): void {
+  headers['Retry-After'] = String(refusal.retryAfterSeconds)
+  if (!disclosed(refusal.bucket)) {
+    // Set by an earlier hit of the same request, for a bucket that may be told: not on this answer.
+    for (const name of NUMBERS) delete headers[name]
+    return
+  }
+  headers['X-RateLimit-Limit'] = String(refusal.limit)
+  headers['X-RateLimit-Remaining'] = '0'
+  headers['X-RateLimit-Reset'] = String(Math.ceil(refusal.resetAt / 1000))
 }
 
 export class RateLimiter {
@@ -135,6 +178,9 @@ export class RateLimiter {
   /**
    * Count one request against `bucket` for `key`. Over the limit: throws `RateLimitError`, and the
    * request is not counted further. `null` when limiting is off.
+   *
+   * A `name` bucket's refusal waits out the whole window: when this window ends would say when
+   * someone first tried the name.
    */
   hit(bucket: Bucket, key: string): HitResult | null {
     if (!this.enabled) return null
@@ -153,10 +199,25 @@ export class RateLimiter {
       store.set(key, window)
     }
     if (window.count >= rule.max) {
-      throw new RateLimitError(bucket, Math.max(1, Math.ceil((window.resetAt - now) / 1000)), rule.max, window.resetAt)
+      const wait = SCOPE[bucket] === 'name' ? rule.windowMs : window.resetAt - now
+      throw new RateLimitError(bucket, Math.max(1, Math.ceil(wait / 1000)), rule.max, window.resetAt)
     }
     window.count++
-    return { limit: rule.max, remaining: rule.max - window.count, resetAt: window.resetAt }
+    return { bucket, limit: rule.max, remaining: rule.max - window.count, resetAt: window.resetAt }
+  }
+
+  /**
+   * `hit`, for a limit whose refusal must not show: `false` over the limit, nothing thrown. (A
+   * "Forgot password?" past its address's cap sends nothing, and answers like any other.)
+   */
+  admit(bucket: Bucket, key: string): boolean {
+    try {
+      this.hit(bucket, key)
+      return true
+    } catch (err) {
+      if (err instanceof RateLimitError) return false
+      throw err
+    }
   }
 
   /** Forget every window: a test helper. */
