@@ -101,23 +101,21 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import httpClient from '@/services/http-client'
+import { useAppStore } from '@/store/app'
 
 const { showError } = useSnackbar()
 
 const route = useRoute()
+const appStore = useAppStore()
 
 const plans = ref([])
 const portalLoading = ref(false)
 const checkoutLoading = ref(null)
 
-const user = computed(() => {
-  try {
-    return JSON.parse(localStorage.getItem('ttt_user') || '{}')
-  } catch { return {} }
-})
-
+// The plan of the org THIS tab is in (`/auth/me`, read again when the page opens: it may have
+// changed at checkout).
 const subscription = computed(() => {
-  return user.value?.org?.subscription || {}
+  return appStore.currentOrg?.subscription || {}
 })
 
 const currentPlan = computed(() => {
@@ -159,5 +157,8 @@ async function openPortal() {
   }
 }
 
-onMounted(fetchPlans)
+onMounted(() => {
+  fetchPlans()
+  appStore.fetchMe()
+})
 </script>

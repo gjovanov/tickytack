@@ -4,13 +4,12 @@ import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import { checkProjectLimit } from '../../plan-limits'
+import { requireMember } from '../members'
 
 export const projectController = new Elysia({
   prefix: '/org/:orgId/project',
 })
-  .get('/', async ({ params: { orgId }, user }) => {
-    if (!user) throw new UnauthorizedError()
-    if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
+  .get('/', async ({ params: { orgId } }) => {
     return projectDao.findByOrgId(orgId)
   })
   .post(
@@ -18,9 +17,9 @@ export const projectController = new Elysia({
     async ({ params: { orgId }, body, user }) => {
       if (!user || (user.role !== 'admin' && user.role !== 'manager'))
         throw new UnauthorizedError('Forbidden')
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
 
       await checkProjectLimit(orgId)
+      await requireMember(body.leadId, orgId, 'The project lead')
       try {
         return await projectDao.create({
           ...body,
@@ -43,9 +42,8 @@ export const projectController = new Elysia({
       }),
     },
   )
-  .get('/:projectId', async ({ params: { projectId }, user }) => {
-    if (!user) throw new UnauthorizedError()
-    const project = await projectDao.findById(projectId)
+  .get('/:projectId', async ({ params: { orgId, projectId } }) => {
+    const project = await projectDao.findByIdInOrg(projectId, orgId)
     if (!project) throw new NotFoundError('Project not found')
     return project
   })
@@ -54,9 +52,9 @@ export const projectController = new Elysia({
     async ({ params: { orgId, projectId }, body, user }) => {
       if (!user || (user.role !== 'admin' && user.role !== 'manager'))
         throw new UnauthorizedError('Forbidden')
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
 
-      const project = await projectDao.update(projectId, body)
+      await requireMember(body.leadId, orgId, 'The project lead')
+      const project = await projectDao.updateInOrg(projectId, orgId, body)
       if (!project) throw new NotFoundError('Project not found')
       return project
     },
@@ -71,8 +69,9 @@ export const projectController = new Elysia({
       }),
     },
   )
-  .delete('/:projectId', async ({ params: { projectId }, user }) => {
+  .delete('/:projectId', async ({ params: { orgId, projectId }, user }) => {
     if (!user || user.role !== 'admin') throw new UnauthorizedError('Forbidden')
-    await projectDao.delete(projectId)
+    const deleted = await projectDao.deleteInOrg(projectId, orgId)
+    if (!deleted) throw new NotFoundError('Project not found')
     return { message: 'Project deleted' }
   })

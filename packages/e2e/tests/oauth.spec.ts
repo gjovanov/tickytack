@@ -12,21 +12,28 @@ test.describe('OAuth Login', () => {
     }
   })
 
-  test('OAuth buttons are disabled when org slug is empty', async ({ page }) => {
-    for (const provider of ['Google', 'Facebook', 'GitHub', 'LinkedIn', 'Microsoft']) {
-      await expect(page.getByRole('button', { name: provider })).toBeDisabled()
-    }
-  })
-
-  test('OAuth buttons become enabled after entering org slug', async ({ page }) => {
-    await page.getByLabel('Organization').fill('sample-co')
-
+  // The organization is optional: the server lands the person in one of their own orgs.
+  test('OAuth buttons are enabled without an organization', async ({ page }) => {
+    await expect(page.getByLabel('Organization')).toHaveCount(0)
     for (const provider of ['Google', 'Facebook', 'GitHub', 'LinkedIn', 'Microsoft']) {
       await expect(page.getByRole('button', { name: provider })).toBeEnabled()
     }
   })
 
+  test('without an organization, the OAuth button sends none', async ({ page }) => {
+    await page.route('**/api/oauth/google**', (route) =>
+      route.fulfill({ status: 200, contentType: 'text/html', body: 'intercepted' }),
+    )
+
+    await page.getByRole('button', { name: 'Google' }).click()
+    await page.waitForURL('**/api/oauth/google**', { timeout: 10000 })
+
+    expect(page.url()).toContain('/api/oauth/google')
+    expect(page.url()).not.toContain('org_slug=')
+  })
+
   test('clicking Google OAuth button navigates to OAuth API', async ({ page }) => {
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('sample-co')
 
     await page.route('**/api/oauth/google**', (route) =>
@@ -41,6 +48,7 @@ test.describe('OAuth Login', () => {
   })
 
   test('clicking GitHub OAuth button navigates to OAuth API', async ({ page }) => {
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('sample-co')
 
     await page.route('**/api/oauth/github**', (route) =>
@@ -56,12 +64,19 @@ test.describe('OAuth Login', () => {
 
   test('login page explains an OAuth refusal with a fixed message', async ({ page }) => {
     await page.goto('/auth/login?error=no_access')
-    await expect(page.getByText("This sign-in can't be used for that organization.")).toBeVisible({ timeout: 5000 })
+    await expect(page.getByText("This sign-in can't be used here.")).toBeVisible({ timeout: 5000 })
 
     // Anything that is not a known reason code shows the generic message, never the text itself.
     await page.goto('/auth/login?error=Please%20call%20555-0100')
     await expect(page.getByText('Sign-in failed. Please try again.')).toBeVisible({ timeout: 5000 })
     await expect(page.getByText('555-0100')).toHaveCount(0)
+  })
+
+  // Several legacy accounts share the provider sign-in: the org is asked for.
+  test('a choose_org refusal opens the organization field', async ({ page }) => {
+    await page.goto('/auth/login?error=choose_org')
+    await expect(page.getByText('This sign-in belongs to accounts in several organizations.')).toBeVisible({ timeout: 5000 })
+    await expect(page.getByLabel('Organization')).toBeVisible()
   })
 
   test('OAuth callback page with no sign-in in progress shows error', async ({ page }) => {

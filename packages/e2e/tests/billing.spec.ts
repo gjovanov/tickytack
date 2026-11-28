@@ -4,6 +4,7 @@ test.describe('Billing & Plan Limits', () => {
   test.beforeEach(async ({ page }) => {
     // Login as admin
     await page.goto('/auth/login')
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('acme-labs')
     await page.getByLabel('Username').fill('sarahc')
     await page.locator('input[type="password"]').fill('admin123')
@@ -79,6 +80,7 @@ test.describe('Billing & Plan Limits', () => {
     await page.waitForURL('**/auth/login')
 
     // Login as member
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('acme-labs')
     await page.getByLabel('Username').fill('mikeb')
     await page.locator('input[type="password"]').fill('member123')

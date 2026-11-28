@@ -27,6 +27,7 @@ test.describe('Invite System', () => {
       // Login as admin
       await page.goto('/auth/login')
       await page.waitForLoadState('networkidle')
+      await page.getByTestId('specific-org').click()
       await page.getByLabel('Organization').fill('sample-co')
       await page.getByLabel('Username').fill('gjovanov')
       await page.locator('input[type="password"]').fill('admin123')
@@ -102,6 +103,7 @@ test.describe('Invite System', () => {
       // Login as admin
       await page.goto('/auth/login')
       await page.waitForLoadState('networkidle')
+      await page.getByTestId('specific-org').click()
       await page.getByLabel('Organization').fill('sample-co')
       await page.getByLabel('Username').fill('gjovanov')
       await page.locator('input[type="password"]').fill('admin123')

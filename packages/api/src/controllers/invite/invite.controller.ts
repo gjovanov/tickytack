@@ -1,5 +1,11 @@
 import { Elysia, t } from 'elysia'
 import { inviteDao, orgDao, userDao } from 'services/src/dao'
+import { joinOrgByInvite } from 'services/src/biz/identity/account.service'
+import { IdentityError } from 'services/src/biz/identity/identity.service'
+import { landInOrg } from 'services/src/biz/identity/login.service'
+import UnauthorizedError from '../../errors/UnauthorizedError'
+import { sessionAnswer } from '../auth/session-answer'
+import type { Person } from '../../types'
 
 export const inviteController = new Elysia()
   // Public: get invite info by code
@@ -29,6 +35,15 @@ export const inviteController = new Elysia()
       }
     },
   )
+  // A signed-in person joins the invite's org: a new membership for the SAME person (no second
+  // sign-in), and a session there. Someone not signed in registers or signs in first.
+  .post('/invite/:code/accept', async ({ params: { code }, jwt, cookie: { auth }, user, person }) => {
+    if (!user && !person) throw new UnauthorizedError()
+    if (!person) throw new IdentityError('not_a_person')
+    const { member, org, identity } = await joinOrgByInvite(person as Person, code)
+    const session = await landInOrg(member, identity, org)
+    return sessionAnswer(jwt, auth, session.claims, session.org)
+  })
   // Admin: list org invites
   .get(
     '/org/:orgId/invite',

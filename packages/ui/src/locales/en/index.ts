@@ -4,6 +4,7 @@ import nav from './nav'
 import timesheet from './timesheet'
 import admin from './admin'
 import auth from './auth'
+import orgs from './orgs'
 import validation from './validation'
 import messages from './messages'
 import errors from './errors'
@@ -17,6 +18,7 @@ export default {
   timesheet,
   admin,
   auth,
+  orgs,
   export: exportLocale,
   import: importLocale,
   validation,

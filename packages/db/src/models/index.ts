@@ -1,6 +1,7 @@
 // Core
 export { Org, type IOrg } from './org.model'
 export { User, type IUser, type IJiraSettings, type UserRole } from './user.model'
+export { Identity, type IIdentity, type IIdentityProvider, type PasswordSetBy } from './identity.model'
 export { Invite, type IInvite, type InviteStatus } from './invite.model'
 export { Project, type IProject, type ProjectSource } from './project.model'
 export {

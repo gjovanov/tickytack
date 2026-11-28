@@ -1,5 +1,5 @@
 import { connectDB, disconnectDB } from 'db/src/connection'
-import { Org, User, Project, Ticket, TimeEntry, Invite } from 'db/src/models'
+import { Org, User, Identity, Project, Ticket, TimeEntry, Invite } from 'db/src/models'
 import { addDays, startOfWeek } from 'date-fns'
 
 async function globalSetup() {
@@ -9,6 +9,7 @@ async function globalSetup() {
   await Promise.all([
     Org.deleteMany({}),
     User.deleteMany({}),
+    Identity.deleteMany({}),
     Project.deleteMany({}),
     Ticket.deleteMany({}),
     TimeEntry.deleteMany({}),

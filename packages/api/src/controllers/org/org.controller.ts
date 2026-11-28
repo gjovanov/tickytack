@@ -1,29 +1,38 @@
 import { Elysia, t } from 'elysia'
 import { orgDao } from 'services/src/dao'
-import BadRequestError from '../../errors/BadRequestError'
+import { createOrgForPerson } from 'services/src/biz/identity/account.service'
+import { IdentityError } from 'services/src/biz/identity/identity.service'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
+import type { Person } from '../../types'
 
+/**
+ * Organizations. A session is ONE org's (the tenant guard holds every `/org/:orgId` route to it),
+ * so this manages the org the caller is signed in to; the caller's other orgs are in the org menu
+ * (`GET /auth/orgs`) and are managed after switching to them.
+ */
 export const orgController = new Elysia({ prefix: '/org' })
+  // The org of this session, as a list (the admin page's table).
   .get('/', async ({ user }) => {
     if (!user) throw new UnauthorizedError()
-    return orgDao.findByOwnerId(user.id)
+    const org = await orgDao.findById(user.orgId)
+    return org ? [org] : []
   })
+  // Found an org as the signed-in person, who becomes its admin (same as `POST /auth/orgs`, which
+  // also answers with a session there). It used to create an org nobody was a member of.
   .post(
     '/',
-    async ({ body, user }) => {
-      if (!user || user.role !== 'admin') throw new UnauthorizedError('Forbidden')
-      try {
-        const org = await orgDao.create({
-          ...body,
-          ownerId: user.id,
-          settings: { weekStartsOn: 1, workingHoursPerDay: body.settings?.workingHoursPerDay || 8 },
-        })
-        return org
-      } catch (err: any) {
-        if (err.code === 11000) throw new BadRequestError('Organization slug already exists')
-        throw err
-      }
+    async ({ body, user, person }) => {
+      if (!user && !person) throw new UnauthorizedError()
+      if (!person) throw new IdentityError('not_a_person')
+      const { org } = await createOrgForPerson(person as Person, { name: body.name, slug: body.slug })
+      const updated = await orgDao.update(org._id, {
+        ...(body.description !== undefined ? { description: body.description } : {}),
+        settings: { weekStartsOn: 1, workingHoursPerDay: body.settings?.workingHoursPerDay || 8 },
+      } as any)
+      // A plain object: Elysia answers a mongoose document as text (its inspect output), and the
+      // admin page reads the new org's id from this answer to move into it.
+      return (updated ?? org).toJSON()
     },
     {
       body: t.Object({
@@ -38,8 +47,7 @@ export const orgController = new Elysia({ prefix: '/org' })
       }),
     },
   )
-  .get('/:orgId', async ({ params: { orgId }, user }) => {
-    if (!user) throw new UnauthorizedError()
+  .get('/:orgId', async ({ params: { orgId } }) => {
     const org = await orgDao.findById(orgId)
     if (!org) throw new NotFoundError('Organization not found')
     return org

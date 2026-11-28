@@ -78,6 +78,19 @@ class InviteDaoClass extends BaseDao<IInvite> {
       })
   }
 
+  /**
+   * Give back a use claimed by `incrementUseCount` when what it was claimed for failed. An invite
+   * the claim exhausted becomes usable again; a revoked one stays revoked.
+   */
+  async releaseUse(id: string): Promise<void> {
+    const invite = await this.model
+      .findOneAndUpdate({ _id: id, useCount: { $gt: 0 } }, { $inc: { useCount: -1 } }, { new: true })
+      .exec()
+    if (invite?.status === 'exhausted') {
+      await this.model.updateOne({ _id: id, status: 'exhausted' }, { $set: { status: 'active' } }).exec()
+    }
+  }
+
   async revoke(id: string, orgId: string): Promise<IInvite | null> {
     return this.model
       .findOneAndUpdate(

@@ -9,7 +9,6 @@ export const timeentryController = new Elysia({
 })
   .get('/', async ({ params: { orgId }, query, user }) => {
     if (!user) throw new UnauthorizedError()
-    if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
 
     const startDate = new Date(query.startDate)
     const endDate = new Date(query.endDate)
@@ -22,7 +21,6 @@ export const timeentryController = new Elysia({
   })
   .get('/summary', async ({ params: { orgId }, query, user }) => {
     if (!user) throw new UnauthorizedError()
-    if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
 
     const startDate = new Date(query.startDate)
     const endDate = new Date(query.endDate)
@@ -38,9 +36,9 @@ export const timeentryController = new Elysia({
     '/',
     async ({ params: { orgId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
 
-      const ticket = await ticketDao.findById(body.ticketId)
+      // The ticket must be THIS org's (the entry takes its project from it).
+      const ticket = await ticketDao.findByIdInOrg(body.ticketId, orgId)
       if (!ticket) throw new NotFoundError('Ticket not found')
 
       // Calculate duration from start/end time
@@ -74,7 +72,7 @@ export const timeentryController = new Elysia({
   )
   .put(
     '/:id',
-    async ({ params: { id }, body, user }) => {
+    async ({ params: { orgId, id }, body, user }) => {
       if (!user) throw new UnauthorizedError()
 
       const updateData: Record<string, unknown> = { ...body }
@@ -88,11 +86,12 @@ export const timeentryController = new Elysia({
       if (body.date) updateData.date = new Date(body.date)
 
       if (body.ticketId) {
-        const ticket = await ticketDao.findById(body.ticketId)
-        if (ticket) updateData.projectId = ticket.projectId
+        const ticket = await ticketDao.findByIdInOrg(body.ticketId, orgId)
+        if (!ticket) throw new NotFoundError('Ticket not found')
+        updateData.projectId = ticket.projectId
       }
 
-      const entry = await timeEntryDao.update(id, updateData)
+      const entry = await timeEntryDao.updateInOrg(id, orgId, updateData)
       if (!entry) throw new NotFoundError('Time entry not found')
       return entry
     },
@@ -106,8 +105,9 @@ export const timeentryController = new Elysia({
       }),
     },
   )
-  .delete('/:id', async ({ params: { id }, user }) => {
+  .delete('/:id', async ({ params: { orgId, id }, user }) => {
     if (!user) throw new UnauthorizedError()
-    await timeEntryDao.delete(id)
+    const deleted = await timeEntryDao.deleteInOrg(id, orgId)
+    if (!deleted) throw new NotFoundError('Time entry not found')
     return { message: 'Time entry deleted' }
   })

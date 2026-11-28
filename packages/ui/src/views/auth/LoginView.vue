@@ -7,23 +7,42 @@
             {{ $t('auth.login.title') }}
           </v-card-title>
           <v-card-text>
+            <v-alert
+              v-if="registered"
+              type="success"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+            >
+              {{ $t('auth.login.registered') }}
+            </v-alert>
             <v-form ref="formRef" @submit.prevent="handleLogin">
+              <!--
+                The organization is optional: a sign-in without it lands in the org this browser was
+                last in, the person's only org, or the org picker. It is asked for only when a
+                username is shared by accounts in several orgs.
+              -->
               <v-text-field
+                v-if="showOrg"
+                ref="orgFieldRef"
                 v-model="form.orgSlug"
                 :label="$t('auth.login.orgSlug')"
+                :hint="$t('auth.login.orgHint')"
+                persistent-hint
                 prepend-inner-icon="mdi-office-building-outline"
-                :rules="[rules.required]"
                 variant="outlined"
                 density="compact"
-                class="mb-2"
+                autocomplete="organization"
+                class="mb-4"
               />
               <v-text-field
                 v-model="form.username"
-                :label="$t('auth.login.username')"
+                :label="$t('auth.login.usernameOrEmail')"
                 prepend-inner-icon="mdi-account-outline"
                 :rules="[rules.required]"
                 variant="outlined"
                 density="compact"
+                autocomplete="username"
                 class="mb-2"
               />
               <v-text-field
@@ -36,8 +55,14 @@
                 :rules="[rules.required]"
                 variant="outlined"
                 density="compact"
-                class="mb-4"
+                autocomplete="current-password"
+                class="mb-2"
               />
+              <div v-if="!showOrg" class="text-right mb-4">
+                <a href="#" class="text-body-2" data-testid="specific-org" @click.prevent="revealOrg">
+                  {{ $t('auth.login.specificOrg') }}
+                </a>
+              </div>
               <v-alert
                 v-if="error"
                 type="error"
@@ -59,7 +84,7 @@
             </v-form>
           </v-card-text>
           <v-divider class="mx-4 my-2" />
-          <v-card-text class="text-center pb-2 text-body-2">{{ $t('auth.login.orLoginWith') || 'Or login with' }}</v-card-text>
+          <v-card-text class="text-center pb-2 text-body-2">{{ $t('auth.login.orLoginWith') }}</v-card-text>
           <div class="d-flex flex-wrap justify-center ga-2 px-4 pb-4">
             <v-btn
               v-for="p in oauthProviders"
@@ -68,7 +93,6 @@
               :color="p.color"
               variant="outlined"
               size="small"
-              :disabled="!form.orgSlug"
             >
               <v-icon start>{{ p.icon }}</v-icon>
               {{ p.label }}
@@ -87,9 +111,10 @@
 </template>
 
 <script setup>
-import { ref, onMounted } from 'vue'
+import { ref, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/store/app'
+import { session } from '@/services/session'
 import { useI18n } from 'vue-i18n'
 import { useValidation } from '@/composables/useValidation'
 
@@ -100,9 +125,12 @@ const route = useRoute()
 const appStore = useAppStore()
 
 const formRef = ref(null)
+const orgFieldRef = ref(null)
 const showPassword = ref(false)
+const showOrg = ref(false)
 const loading = ref(false)
 const error = ref('')
+const registered = ref(false)
 
 const form = ref({
   username: '',
@@ -118,25 +146,61 @@ const oauthProviders = [
   { name: 'microsoft', label: 'Microsoft', icon: 'mdi-microsoft', color: '#00A4EF' },
 ]
 
-// rules provided by useValidation composable
-
 // Why an OAuth sign-in came back here. The server sends a reason code, and only these codes are
 // shown, each as a fixed message: nothing from the address is displayed as text.
-const OAUTH_REFUSALS = ['state', 'no_access', 'invite', 'invite_email', 'failed']
+const OAUTH_REFUSALS = ['state', 'no_access', 'invite', 'invite_email', 'choose_org', 'own_password', 'own_credential', 'failed']
+
+async function revealOrg() {
+  showOrg.value = true
+  await nextTick()
+  orgFieldRef.value?.focus?.()
+}
 
 onMounted(() => {
   const invite = route.query.invite
-  if (invite) {
+  if (typeof invite === 'string' && invite) {
     sessionStorage.setItem('ttt_invite_code', invite)
   }
+  // `?org=<slug>` opens the page for that organization (a bookmark, a link from an admin).
+  const org = route.query.org
+  if (typeof org === 'string' && org) {
+    form.value.orgSlug = org
+    showOrg.value = true
+  }
+  registered.value = route.query.registered === '1'
   const refusal = route.query.error
   if (typeof refusal === 'string') {
-    error.value = t(`errors.oauth.${OAUTH_REFUSALS.includes(refusal) ? refusal : 'failed'}`)
+    const code = OAUTH_REFUSALS.includes(refusal) ? refusal : 'failed'
+    error.value = t(`errors.oauth.${code}`)
+    if (code === 'choose_org') showOrg.value = true
   }
 })
 
+function orgSlug() {
+  return showOrg.value ? form.value.orgSlug.trim() : ''
+}
+
+// The org is optional here too. Without one, the server lands the person in one of their orgs:
+// `prefer` (the org this browser was last in) is only a hint among their own.
 function oauthLogin(provider) {
-  window.location.href = `/api/oauth/${provider}?org_slug=${encodeURIComponent(form.value.orgSlug)}`
+  const q = new URLSearchParams()
+  const slug = orgSlug()
+  if (slug) q.set('org_slug', slug)
+  else if (session().lastOrgId()) q.set('prefer', session().lastOrgId())
+  const query = q.toString()
+  window.location.href = `/api/oauth/${provider}${query ? `?${query}` : ''}`
+}
+
+function refusal(err) {
+  const status = err?.response?.status
+  const code = err?.response?.data?.code
+  if (code === 'ambiguous_login') {
+    revealOrg()
+    return t('errors.ambiguousLogin')
+  }
+  if (code === 'account_inactive') return t('errors.accountInactive')
+  if (status === 401 || status === 400 || status === 422) return t('errors.loginFailed')
+  return t('errors.generic')
 }
 
 async function handleLogin() {
@@ -145,16 +209,19 @@ async function handleLogin() {
 
   loading.value = true
   error.value = ''
+  registered.value = false
   try {
-    await appStore.login(form.value.username, form.value.password, form.value.orgSlug)
+    const answer = await appStore.login(form.value.username, form.value.password, orgSlug())
     const pendingInvite = sessionStorage.getItem('ttt_invite_code')
     if (pendingInvite) {
       router.push({ name: 'invite', params: { code: pendingInvite } })
+    } else if (answer.needsOrgChoice) {
+      router.push({ name: 'orgs' })
     } else {
       router.push({ name: 'timesheet' })
     }
   } catch (err) {
-    error.value = t('errors.loginFailed')
+    error.value = refusal(err)
   } finally {
     loading.value = false
   }

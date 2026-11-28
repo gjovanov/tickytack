@@ -68,15 +68,8 @@
 
       <v-spacer />
 
-      <!-- Org switcher -->
-      <v-chip
-        v-if="appStore.currentOrg"
-        size="small"
-        variant="outlined"
-        class="mr-2"
-      >
-        {{ appStore.currentOrg.name }}
-      </v-chip>
+      <!-- Org switcher: the current org's name, and the person's other orgs -->
+      <OrgSwitcher v-if="appStore.isAuth && appStore.currentOrg" />
 
       <!-- Language toggle -->
       <v-btn
@@ -112,6 +105,13 @@
           <v-list-item :title="appStore.fullName" :subtitle="appStore.auth.user?.email" />
           <v-divider />
           <v-list-item
+            v-if="appStore.isPerson"
+            :title="$t('auth.password.menu')"
+            prepend-icon="mdi-lock-reset"
+            data-testid="change-password"
+            @click="appStore.passwordDialog = true"
+          />
+          <v-list-item
             :title="$t('common.actions.logout')"
             prepend-icon="mdi-logout"
             @click="handleLogout"
@@ -123,6 +123,9 @@
     <v-main>
       <router-view />
     </v-main>
+
+    <!-- From the account menu, or from a refusal that asks for a password of your own -->
+    <ChangePasswordDialog v-model="appStore.passwordDialog" />
 
     <v-snackbar
       v-model="snackbar.state.show"
@@ -142,13 +145,15 @@
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/store/app'
 import { useSnackbar } from '@/composables/useSnackbar'
+import OrgSwitcher from '@/components/orgs/OrgSwitcher.vue'
+import ChangePasswordDialog from '@/components/account/ChangePasswordDialog.vue'
 
 const appStore = useAppStore()
 const router = useRouter()
 const snackbar = useSnackbar()
 
-function handleLogout() {
-  appStore.logout()
+async function handleLogout() {
+  await appStore.logout()
   router.push({ name: 'auth.login' })
 }
 </script>

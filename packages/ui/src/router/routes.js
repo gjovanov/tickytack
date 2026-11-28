@@ -75,6 +75,13 @@ export const routes = [
         ],
       },
       {
+        // Pick one of your organizations (after a sign-in that did not land in one), or found one.
+        path: 'orgs',
+        name: 'orgs',
+        component: () => import('@/views/orgs/OrgPickerView.vue'),
+        meta: { person: true },
+      },
+      {
         path: 'timesheet',
         name: 'timesheet',
         component: () => import('@/views/timesheet/TimesheetView.vue'),

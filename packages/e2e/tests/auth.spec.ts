@@ -12,6 +12,7 @@ test.describe('Authentication', () => {
   test('login with valid credentials', async ({ page }) => {
     await page.goto('/auth/login')
     await page.waitForLoadState('networkidle')
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('sample-co')
     await page.getByLabel('Username').fill('gjovanov')
     await page.locator('input[type="password"]').fill('admin123')
@@ -23,6 +24,7 @@ test.describe('Authentication', () => {
 
   test('login with invalid credentials shows error', async ({ page }) => {
     await page.goto('/auth/login')
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('sample-co')
     await page.getByLabel('Username').fill('gjovanov')
     await page.locator('input[type="password"]').fill('wrongpassword')
@@ -43,8 +45,34 @@ test.describe('Authentication', () => {
     await page.getByLabel('Organization Slug').fill(`new-test-org-${suffix}`)
     await page.getByRole('button', { name: 'Create Account' }).click()
 
-    await page.waitForURL('**/timesheet')
-    await expect(page).toHaveURL(/\/timesheet/)
+    // A password sign-up is activated from the emailed link first.
+    await page.waitForURL('**/auth/login**')
+    await expect(page.getByText('Registration successful.', { exact: false })).toBeVisible()
+  })
+
+  test('the organization is optional and asked for only on request', async ({ page }) => {
+    await page.goto('/auth/login')
+    await expect(page.getByLabel('Username or email')).toBeVisible()
+    await expect(page.getByLabel('Organization')).toHaveCount(0)
+    await page.getByTestId('specific-org').click()
+    await expect(page.getByLabel('Organization')).toBeVisible()
+  })
+
+  test('a username shared across organizations opens the organization field', async ({ page }) => {
+    await page.route('**/api/auth/login', (route) =>
+      route.fulfill({
+        status: 409,
+        contentType: 'application/json',
+        body: JSON.stringify({ code: 'ambiguous_login', status: 409, message: 'ambiguous' }),
+      }),
+    )
+    await page.goto('/auth/login')
+    await page.getByLabel('Username').fill('shared')
+    await page.locator('input[type="password"]').fill('whatever1')
+    await page.getByRole('button', { name: 'Sign In' }).click()
+
+    await expect(page.getByText('Several accounts use this username.', { exact: false })).toBeVisible()
+    await expect(page.getByLabel('Organization')).toBeVisible()
   })
 
   test('auth guard redirects to landing', async ({ page }) => {
@@ -56,6 +84,7 @@ test.describe('Authentication', () => {
   test('logout redirects to login', async ({ page }) => {
     // First login
     await page.goto('/auth/login')
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('sample-co')
     await page.getByLabel('Username').fill('gjovanov')
     await page.locator('input[type="password"]').fill('admin123')

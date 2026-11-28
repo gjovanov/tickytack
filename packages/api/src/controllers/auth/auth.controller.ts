@@ -1,151 +1,127 @@
 import { Elysia } from 'elysia'
+import { Identity, type IIdentity } from 'db/src/models'
 import { orgDao, userDao, inviteDao, codeDao } from 'services/src/dao'
 import { sendEmail } from 'services/src/biz/email.service'
 import { redeemHandoff, HandoffError, HANDOFF_REFUSED } from 'services/src/biz/oauth-handoff.service'
+import { normalizeEmail } from 'services/src/biz/identity/email'
+import { completeActivation, IdentityError } from 'services/src/biz/identity/identity.service'
+import { changePassword, createOrgForPerson } from 'services/src/biz/identity/account.service'
+import { landInOrg, login, orgList, reissueSession, switchOrg } from 'services/src/biz/identity/login.service'
+import { asIdentityClaims, membershipsOf, tokenize } from 'services/src/biz/identity/session.service'
 import { config } from 'config/src'
-import { authRegister, authLogin, authMe, authLogout, authActivate } from './auth.route'
-import { HANDOFF_COOKIE, handoffCookieOptions, clearedCookie, authCookieOptions } from './handoff-cookie'
-import type { UserTokenized } from '../../types'
-
-const tokenizeUser = (user: {
-  _id: unknown
-  email: string
-  username: string
-  firstName: string
-  lastName: string
-  role: string
-  orgId: unknown
-}): UserTokenized => ({
-  id: String(user._id),
-  email: user.email,
-  username: user.username,
-  firstName: user.firstName,
-  lastName: user.lastName,
-  role: user.role,
-  orgId: String(user.orgId),
-})
+import BadRequestError from '../../errors/BadRequestError'
+import UnauthorizedError from '../../errors/UnauthorizedError'
+import { authRegister, authLogin, authMe, authLogout, authActivate, authOrgs, authSwitch, authPassword } from './auth.route'
+import { HANDOFF_COOKIE, handoffCookieOptions, clearedCookie } from './handoff-cookie'
+import { sendActivationEmail } from './activation-email'
+import { choiceAnswer, orgSummary, sessionAnswer } from './session-answer'
+import type { Person, UserTokenized } from '../../types'
 
 export const authController = new Elysia({ prefix: '/auth' })
   .post(
     authRegister.path,
-    async ({ jwt, body, cookie: { auth } }) => {
+    async ({ body }) => {
       const { email, username, password, firstName, lastName, orgName, orgSlug, inviteCode } = body
+      const address = normalizeEmail(email)
+
+      // One person, one account. Someone who already has one signs in and creates or joins the
+      // org from the org menu: registering again would make them a second person.
+      if (await Identity.exists({ email: address }).exec()) {
+        throw new IdentityError(
+          'identity_exists',
+          inviteCode
+            ? 'This email already has a TickyTack account. Sign in, then accept the invitation.'
+            : 'This email already has a TickyTack account. Sign in, then create the organization from the organization menu.',
+        )
+      }
+      // No person yet: the sign-up becomes one when its activation link proves the address
+      // (`completeActivation`). Created now, an address nobody proved would block its real owner.
 
       let org: any
       let role = 'admin'
+      let createdOrg = false
+      let claimedInvite: string | undefined
 
       if (inviteCode) {
         // Invite-based registration: join existing org
         const invite = await inviteDao.findByCode(inviteCode)
-        if (!invite) throw new Error('Invalid invite code')
+        if (!invite) throw new BadRequestError('Invalid invite code')
 
         const validation = inviteDao.validate(invite)
-        if (!validation.valid) throw new Error(validation.reason || 'Invite is not valid')
+        if (!validation.valid) throw new BadRequestError(validation.reason || 'Invite is not valid')
 
-        if (invite.targetEmail && invite.targetEmail !== email) {
-          throw new Error('This invite is for a different email address')
+        if (invite.targetEmail && normalizeEmail(invite.targetEmail) !== address) {
+          throw new BadRequestError('This invite is for a different email address')
         }
 
         org = await orgDao.findById(invite.orgId)
-        if (!org) throw new Error('Organization not found')
+        if (!org) throw new BadRequestError('Organization not found')
 
         role = invite.assignRole || 'member'
 
-        // Increment use count
         const updated = await inviteDao.incrementUseCount(String(invite._id))
-        if (!updated) throw new Error('Invite could not be used')
+        if (!updated) throw new BadRequestError('Invite could not be used')
+        claimedInvite = String(invite._id)
       } else {
         // Normal registration: create new org
-        if (!orgName || !orgSlug) throw new Error('Organization name and slug are required')
+        if (!orgName || !orgSlug) throw new BadRequestError('Organization name and slug are required')
 
-        const existingOrg = await orgDao.findBySlug(orgSlug)
-        if (existingOrg) throw new Error('Organization slug already exists')
+        const existingOrg = await orgDao.findBySlug(orgSlug.toLowerCase())
+        if (existingOrg) throw new BadRequestError('Organization slug already exists')
 
         org = await orgDao.create({
           name: orgName,
           slug: orgSlug.toLowerCase(),
           settings: { weekStartsOn: 1, workingHoursPerDay: 8 },
         })
+        createdOrg = true
       }
 
       const hashedPassword = await Bun.password.hash(password)
+      let user: any
+      try {
+        user = await userDao.create({
+          email,
+          username,
+          password: hashedPassword,
+          firstName,
+          lastName,
+          role,
+          orgId: org._id,
+          isActive: false,
+        } as any)
+      } catch (err: any) {
+        if (claimedInvite) await inviteDao.releaseUse(claimedInvite).catch(() => undefined)
+        if (createdOrg) await orgDao.delete(org._id).catch(() => undefined)
+        if (err?.code === 11000) throw new BadRequestError('A user with this email or username already exists in this organization')
+        throw err
+      }
 
-      const user = await userDao.create({
-        email,
-        username,
-        password: hashedPassword,
-        firstName,
-        lastName,
-        role,
-        orgId: org._id,
-        isActive: false,
-      })
-
-      if (!inviteCode) {
+      if (createdOrg) {
         // Set org owner for new orgs only
         await orgDao.update(org._id, { ownerId: user._id })
       }
 
-      // Generate activation code and send email
-      const { token: activationToken } = await codeDao.createActivationCode(String(user._id), config.email.activationTokenTtlMinutes)
-
-      // In the fragment, not the query: a fragment never reaches a server's access log or a
-      // `Referer`. The activate view also accepts the query form, for links already sent.
-      const activationUrl = `${config.email.appUrl}/auth/activate#userId=${user._id}&token=${activationToken}`
-      await sendEmail({
-        to: email,
-        subject: 'Activate your TickyTack account',
-        html: `<div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
-<h2>Welcome to TickyTack, ${firstName}!</h2>
-<p>Please activate your account by clicking the button below. This link expires in ${config.email.activationTokenTtlMinutes} minutes.</p>
-<p style="margin: 32px 0;">
-  <a href="${activationUrl}" style="background:#4f46e5;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">
-    Activate Account
-  </a>
-</p>
-<p>Or copy this link: <a href="${activationUrl}">${activationUrl}</a></p>
-<p style="color:#999;font-size:12px;">If you did not create an account, you can safely ignore this email.</p>
-</div>`,
-      }).catch(err => console.warn('Failed to send activation email:', err))
+      await sendActivationEmail(user)
 
       return {
         message: 'Registration successful. Please check your email to activate your account.',
-        org: { id: String(org._id), name: org.name, slug: org.slug },
+        org: orgSummary(org),
       }
     },
     authRegister.schema,
   )
   .post(
     authLogin.path,
-    async ({ jwt, body: { username, password, orgSlug }, cookie: { auth } }) => {
-      const user = await userDao.findByUsernameAndOrgSlug(username, orgSlug)
-      if (!user) throw new Error('Invalid credentials')
-
-      if (!user.password) throw new Error('Please login with your OAuth provider')
-      const isValid = await Bun.password.verify(password, user.password)
-      if (!isValid) throw new Error('Invalid credentials')
-
-      if (!user.isActive) throw new Error('Account deactivated')
-
-      const org = await orgDao.findById(user.orgId)
-      if (!org) throw new Error('Organization not found')
-
-      const userTokenized = tokenizeUser(user)
-      const accessToken: string = await jwt.sign(userTokenized)
-      auth.set({
-        value: accessToken,
-        httpOnly: true,
-        secure: process.env.NODE_ENV === 'production',
-        sameSite: 'lax',
-        maxAge: 24 * 86400,
-        path: '/',
+    async ({ jwt, body, cookie: { auth } }) => {
+      const result = await login({
+        username: body.username,
+        password: body.password,
+        orgSlug: body.orgSlug,
+        preferredOrgId: body.preferredOrgId,
       })
-
-      return {
-        user: { ...userTokenized },
-        token: accessToken,
-        org: { id: String(org._id), name: org.name, slug: org.slug },
-      }
+      if (result.kind === 'choose') return choiceAnswer(result.identity, result.memberships)
+      return sessionAnswer(jwt, auth, result.claims, result.org)
     },
     authLogin.schema,
   )
@@ -158,23 +134,32 @@ export const authController = new Elysia({ prefix: '/auth' })
     cookie[HANDOFF_COOKIE].set(clearedCookie(handoffCookieOptions))
 
     try {
-      const claims = (await redeemHandoff('login', code)) as unknown as UserTokenized
+      const payload = await redeemHandoff('login', code)
+
+      // A person with no org chosen yet: the picker, from the person as they are NOW.
+      const chooser = asIdentityClaims(payload)
+      if (chooser) {
+        const identity = await Identity.findById(chooser.iid).exec()
+        if (!identity || !identity.isActive) throw new HandoffError(HANDOFF_REFUSED)
+        return await choiceAnswer(identity, await membershipsOf(identity._id))
+      }
+
       // The session is issued here, not at the callback, and from the account as it is NOW: one
       // deactivated since the callback is refused, as the password login would refuse it.
+      const claims = payload as unknown as UserTokenized
       const account = await userDao.findById(claims.id)
       if (!account || !account.isActive) throw new HandoffError(HANDOFF_REFUSED)
       const org = await orgDao.findById(account.orgId)
       if (!org) throw new HandoffError(HANDOFF_REFUSED)
-
-      const user = tokenizeUser(account)
-      const token: string = await jwt.sign(user)
-      cookie.auth.set({ value: token, ...authCookieOptions })
-
-      return {
-        user: { ...user },
-        token,
-        org: { id: String(org._id), name: org.name, slug: org.slug },
+      let identity: IIdentity | null = null
+      if (claims.iid) {
+        identity = await Identity.findById(claims.iid).exec()
+        if (!identity || !identity.isActive || String(account.identityId) !== claims.iid) {
+          throw new HandoffError(HANDOFF_REFUSED)
+        }
       }
+
+      return await sessionAnswer(jwt, cookie.auth, tokenize(account, identity), orgSummary(org))
     } catch (err) {
       set.status = 400
       return { message: err instanceof HandoffError ? err.message : HANDOFF_REFUSED }
@@ -183,14 +168,17 @@ export const authController = new Elysia({ prefix: '/auth' })
   .post(
     authActivate.path,
     async ({ body: { userId, token } }) => {
+      if (!/^[a-f0-9]{24}$/i.test(userId)) throw new BadRequestError('Invalid or expired activation token')
       const code = await codeDao.findActivationCode(userId, token)
-      if (!code) throw new Error('Invalid or expired activation token')
+      if (!code) throw new BadRequestError('Invalid or expired activation token')
 
       const user = await userDao.findById(userId)
-      if (!user) throw new Error('User not found')
+      if (!user) throw new BadRequestError('Invalid or expired activation token')
 
       user.isActive = true
       await user.save()
+      // The link proved the address: the person is live, and their email verified.
+      await completeActivation(user)
 
       await codeDao.deleteForUser(userId)
 
@@ -209,15 +197,17 @@ export const authController = new Elysia({ prefix: '/auth' })
     authActivate.schema,
   )
   .get(authMe.path, async ({ user }) => {
-    if (!user) throw new Error('Unauthorized')
+    if (!user) throw new UnauthorizedError()
 
     const dbUser = await userDao.findById(user.id)
-    if (!dbUser) throw new Error('User not found')
+    // A membership deleted or switched off since the token was issued ends here, for this tab.
+    if (!dbUser || !dbUser.isActive || String(dbUser.orgId) !== user.orgId) throw new UnauthorizedError()
 
+    const identity = user.iid ? await Identity.findById(user.iid).exec() : null
     const org = await orgDao.findById(dbUser.orgId)
 
     return {
-      user: tokenizeUser(dbUser),
+      user: tokenize(dbUser, identity),
       org: org
         ? {
             id: String(org._id),
@@ -239,3 +229,47 @@ export const authController = new Elysia({ prefix: '/auth' })
     auth.remove()
     return { message: 'Logged out' }
   })
+  // The org menu: exactly the caller's own active memberships, the current one marked.
+  .get(authOrgs.path, async ({ user, person }) => {
+    if (!user && !person) throw new UnauthorizedError()
+    return orgList(person as Person | null, user as UserTokenized | null)
+  })
+  // Found an org as the signed-in person, who becomes its admin; answers with a session there.
+  .post(
+    authOrgs.path,
+    async ({ jwt, body, cookie: { auth }, user, person }) => {
+      if (!person) {
+        if (!user) throw new UnauthorizedError()
+        throw new IdentityError('not_a_person')
+      }
+      const { member, org, identity } = await createOrgForPerson(person as Person, body)
+      const session = await landInOrg(member, identity, org)
+      return sessionAnswer(jwt, auth, session.claims, session.org)
+    },
+    authOrgs.create,
+  )
+  // Move into another of the caller's own orgs: a fresh session there, or 403 and nothing.
+  .post(
+    authSwitch.path,
+    async ({ jwt, body, cookie: { auth }, user, person }) => {
+      if (!user && !person) throw new UnauthorizedError()
+      const session = await switchOrg(person as Person | null, body.orgId)
+      return sessionAnswer(jwt, auth, session.claims, session.org)
+    },
+    authSwitch.schema,
+  )
+  // Change your own password, proving the current one. Every other copy of the caller's tokens
+  // loses its reach past its own org (`tokenVersion`); THIS tab gets a fresh token and carries on,
+  // in the same org, or still choosing one.
+  .post(
+    authPassword.path,
+    async ({ jwt, body, cookie: { auth }, user, person }) => {
+      if (!user && !person) throw new UnauthorizedError()
+      if (!person) throw new IdentityError('not_a_person')
+      const identity = await changePassword(person as Person, body.currentPassword, body.newPassword)
+      const session = user ? await reissueSession(user as UserTokenized, identity) : null
+      if (session) return sessionAnswer(jwt, auth, session.claims, session.org)
+      return choiceAnswer(identity, await membershipsOf(identity._id))
+    },
+    authPassword.schema,
+  )

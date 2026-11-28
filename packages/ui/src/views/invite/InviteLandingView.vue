@@ -47,8 +47,8 @@
               Invited by {{ inviteInfo.inviterName }}
             </div>
 
-            <!-- Not authenticated -->
-            <template v-if="!isAuth">
+            <!-- Not signed in -->
+            <template v-if="!signedIn">
               <div class="text-body-2 mb-4">Create an account to join this organization.</div>
               <v-btn
                 color="primary"
@@ -68,13 +68,41 @@
               </v-btn>
             </template>
 
-            <!-- Already authenticated -->
-            <template v-else>
+            <!-- Signed in, and this tab is already in the invited org -->
+            <template v-else-if="alreadyHere">
               <v-alert type="info" variant="tonal" class="mb-4">
-                You are already logged in. To join <strong>{{ inviteInfo.orgName }}</strong>,
-                please log out and register a new account.
+                You are already a member of <strong>{{ inviteInfo.orgName }}</strong>.
               </v-alert>
-              <v-btn color="primary" variant="outlined" block @click="handleLogout">
+              <v-btn color="primary" block size="large" @click="openTimesheet">
+                Open Timesheet
+              </v-btn>
+            </template>
+
+            <!-- Signed in: join as the person signed in, who keeps their other organizations -->
+            <template v-else>
+              <div class="text-body-2 mb-4">
+                Join <strong>{{ inviteInfo.orgName }}</strong> with the account you are signed in with.
+                You keep your other organizations and can switch between them.
+              </div>
+              <v-alert v-if="joinError" type="error" variant="tonal" density="compact" class="mb-4">
+                {{ joinError }}
+                <div v-if="joinErrorCode === 'own_password_required'" class="mt-2">
+                  <v-btn size="small" variant="outlined" prepend-icon="mdi-lock-reset" @click="openPasswordDialog">
+                    {{ $t('auth.password.menu') }}
+                  </v-btn>
+                </div>
+              </v-alert>
+              <v-btn
+                color="primary"
+                block
+                size="large"
+                class="mb-2"
+                :loading="joining"
+                @click="handleJoin"
+              >
+                Join {{ inviteInfo.orgName }}
+              </v-btn>
+              <v-btn variant="outlined" block @click="handleLogout">
                 Log Out & Register
               </v-btn>
             </template>
@@ -100,17 +128,50 @@ const code = computed(() => route.params.code)
 const loading = ref(true)
 const error = ref('')
 const inviteInfo = computed(() => inviteStore.inviteInfo)
-const isAuth = computed(() => appStore.isAuth)
+// Signed in: with a session in an org, or as a person who has not chosen one yet.
+const signedIn = computed(() => !!appStore.auth.token)
+const alreadyHere = computed(
+  () => !!appStore.currentOrg && !!inviteInfo.value && appStore.currentOrg.slug === inviteInfo.value.orgSlug,
+)
+const joining = ref(false)
+const joinError = ref('')
+const joinErrorCode = ref('')
 
 function statusColor(status) {
   const map = { active: 'success', revoked: 'error', exhausted: 'warning', expired: 'grey' }
   return map[status] || 'grey'
 }
 
-function handleLogout() {
+async function handleLogout() {
+  await appStore.logout()
   sessionStorage.setItem('ttt_invite_code', code.value)
-  appStore.logout()
   router.push({ name: 'auth.register', query: { invite: code.value } })
+}
+
+function openTimesheet() {
+  sessionStorage.removeItem('ttt_invite_code')
+  router.push({ name: 'timesheet' })
+}
+
+async function handleJoin() {
+  joining.value = true
+  joinError.value = ''
+  joinErrorCode.value = ''
+  try {
+    // Moves this tab into the org (reloads onto the timesheet) on success.
+    await appStore.acceptInvite(code.value)
+  } catch (err) {
+    joining.value = false
+    joinError.value = err.response?.data?.message || 'Could not join the organization.'
+    joinErrorCode.value = err.response?.data?.code || ''
+  }
+}
+
+// A password someone else set: change it, then Join again.
+function openPasswordDialog() {
+  joinError.value = ''
+  joinErrorCode.value = ''
+  appStore.passwordDialog = true
 }
 
 onMounted(async () => {

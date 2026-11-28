@@ -65,8 +65,9 @@
         <section class="mb-8">
           <h2 class="text-h5 font-weight-bold mb-3">3. Cookies and Local Storage</h2>
           <p class="text-body-1 legal-muted">
-            TickyTack uses localStorage to store your JWT authentication token, theme preference, and
-            language setting. We do not use third-party tracking cookies. No advertising cookies or
+            TickyTack uses your browser's local and session storage to store your JWT authentication
+            token (each browser tab keeps its own), the organization you last worked in, your theme
+            preference, and language setting. We do not use third-party tracking cookies. No advertising cookies or
             analytics trackers are embedded in the application.
           </p>
         </section>

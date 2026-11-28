@@ -2,6 +2,7 @@ import { test as base, type Page } from '@playwright/test'
 
 export async function login(page: Page) {
   await page.goto('/auth/login')
+  await page.getByTestId('specific-org').click()
   await page.getByLabel('Organization').fill('sample-co')
   await page.getByLabel('Username').fill('gjovanov')
   await page.locator('input[type="password"]').fill('admin123')

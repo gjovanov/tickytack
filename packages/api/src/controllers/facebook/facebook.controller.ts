@@ -2,7 +2,7 @@ import { Elysia, t } from 'elysia'
 import { createHmac, timingSafeEqual, randomUUID } from 'crypto'
 import { config } from 'config/src'
 import { userDao, dataDeletionRequestDao } from 'services/src/dao'
-import { TimeEntry } from 'db/src/models'
+import { Identity, TimeEntry, User } from 'db/src/models'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
 import logger from 'services/src/logger/logger'
@@ -71,7 +71,15 @@ export const facebookController = new Elysia({ prefix: '/facebook' })
         } as any)
 
         logger.info(`Facebook data deletion completed for user ${user.email} (FB ID: ${facebookUserId})`)
-      } else {
+      }
+
+      // The Facebook link itself, wherever a copy of it is: on the person, and on their other
+      // memberships (a membership created for a person carries a copy of their links).
+      const link = { oauthProviders: { provider: 'facebook', providerId: facebookUserId } }
+      await Identity.updateMany({ 'oauthProviders.provider': 'facebook', 'oauthProviders.providerId': facebookUserId }, { $pull: link }).exec()
+      await User.updateMany({ 'oauthProviders.provider': 'facebook', 'oauthProviders.providerId': facebookUserId }, { $pull: link }).exec()
+
+      if (!user) {
         await dataDeletionRequestDao.create({
           confirmationCode,
           facebookUserId,

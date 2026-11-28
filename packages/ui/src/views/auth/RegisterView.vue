@@ -103,6 +103,12 @@
                 class="mb-4"
               >
                 {{ error }}
+                <!-- This address already has an account: sign in, then join or create the org there. -->
+                <div v-if="errorCode === 'identity_exists'" class="mt-2">
+                  <router-link :to="{ name: 'auth.login', query: inviteCode ? { invite: inviteCode } : {} }">
+                    {{ $t('auth.register.loginLink') }}
+                  </router-link>
+                </div>
               </v-alert>
               <v-btn
                 type="submit"
@@ -161,6 +167,7 @@ const formRef = ref(null)
 const showPassword = ref(false)
 const loading = ref(false)
 const error = ref('')
+const errorCode = ref('')
 const isOAuth = ref(false)
 
 const inviteCode = ref('')
@@ -248,6 +255,7 @@ async function handleRegister() {
 
   loading.value = true
   error.value = ''
+  errorCode.value = ''
   try {
     if (isOAuth.value) {
       await appStore.registerOAuth({
@@ -255,17 +263,21 @@ async function handleRegister() {
         orgSlug: form.value.orgSlug,
         username: form.value.username,
       })
+      sessionStorage.removeItem('ttt_invite_code')
+      router.push({ name: 'timesheet' })
     } else {
       const payload = { ...form.value }
       if (inviteCode.value) {
         payload.inviteCode = inviteCode.value
       }
+      // A password sign-up is activated from the emailed link; there is no session before that.
       await appStore.register(payload)
+      sessionStorage.removeItem('ttt_invite_code')
+      router.push({ name: 'auth.login', query: { registered: '1' } })
     }
-    sessionStorage.removeItem('ttt_invite_code')
-    router.push({ name: 'timesheet' })
   } catch (err) {
     error.value = err.response?.data?.message || t('errors.generic')
+    errorCode.value = err.response?.data?.code || ''
   } finally {
     loading.value = false
   }

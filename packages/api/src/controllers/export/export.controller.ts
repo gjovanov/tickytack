@@ -21,7 +21,6 @@ export const exportController = new Elysia({
     '/excel',
     async ({ params: { orgId }, body, user, set }) => {
       if (!user) throw new UnauthorizedError()
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
       await checkExportEnabled(orgId)
 
       const startDate = new Date(body.startDate)
@@ -59,7 +58,6 @@ export const exportController = new Elysia({
     '/pdf',
     async ({ params: { orgId }, body, user, set }) => {
       if (!user) throw new UnauthorizedError()
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
       await checkExportEnabled(orgId)
 
       const startDate = new Date(body.startDate)

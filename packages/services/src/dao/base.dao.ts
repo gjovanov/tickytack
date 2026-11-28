@@ -7,6 +7,9 @@ export interface PaginatedResult<T> {
   pageSize: number
 }
 
+const OBJECT_ID = /^[a-f0-9]{24}$/i
+const isId = (v: unknown) => OBJECT_ID.test(String(v ?? ''))
+
 export class BaseDao<T extends Document> {
   constructor(protected model: Model<T>) {}
 
@@ -42,5 +45,34 @@ export class BaseDao<T extends Document> {
 
   async delete(id: string | Types.ObjectId): Promise<T | null> {
     return this.model.findByIdAndDelete(id).exec()
+  }
+
+  // ── By id, inside one org ──────────────────────────────────────────────────────────────────
+  //
+  // ⚠ The tenant guard proves the caller belongs to the org in the PATH; it says nothing about an
+  // id in the path or the body. A lookup by `_id` alone answers for whichever org owns that id, so
+  // every by-id read or write under `/org/:orgId` goes through these, with the org in the filter.
+  // An id that is not an ObjectId finds nothing (a 404, not a cast error).
+
+  async findByIdInOrg(id: unknown, orgId: unknown, extra: Record<string, unknown> = {}): Promise<T | null> {
+    if (!isId(id) || !isId(orgId)) return null
+    return this.model.findOne({ ...extra, _id: id, orgId } as FilterQuery<T>).exec()
+  }
+
+  async updateInOrg(
+    id: unknown,
+    orgId: unknown,
+    data: Partial<T> | Record<string, unknown>,
+    extra: Record<string, unknown> = {},
+  ): Promise<T | null> {
+    if (!isId(id) || !isId(orgId)) return null
+    return this.model
+      .findOneAndUpdate({ ...extra, _id: id, orgId } as FilterQuery<T>, { $set: data }, { new: true })
+      .exec()
+  }
+
+  async deleteInOrg(id: unknown, orgId: unknown, extra: Record<string, unknown> = {}): Promise<T | null> {
+    if (!isId(id) || !isId(orgId)) return null
+    return this.model.findOneAndDelete({ ...extra, _id: id, orgId } as FilterQuery<T>).exec()
   }
 }

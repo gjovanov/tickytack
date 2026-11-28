@@ -5,10 +5,14 @@ import {
   exchangeCodeForToken,
   fetchUserInfo,
   getOrCreateUser,
+  inviteOrgSlug,
   registerWithOAuth,
   parseState,
+  signInWithOAuth,
   OAuthRefusal,
 } from 'services/src/biz/oauth.service'
+import { identityClaims } from 'services/src/biz/identity/session.service'
+import { IdentityError } from 'services/src/biz/identity/identity.service'
 import logger from 'services/src/logger/logger'
 import {
   createHandoff,
@@ -53,20 +57,19 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
       return { message: `Unknown provider: ${provider}` }
     }
 
-    const orgSlug = (query as any).org_slug
-    const mode = (query as any).mode || 'login'
-    const inviteCode = (query as any).invite_code || undefined
-
-    if (mode === 'login' && !orgSlug) {
-      set.status = 400
-      return { message: 'org_slug query parameter is required for login' }
-    }
+    // `org_slug` is optional: without it the sign-in names a person, who lands in one of their
+    // orgs. `prefer` is the org this browser was last in, a landing hint among their own orgs.
+    const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
+    const orgSlug = str((query as any).org_slug)
+    const mode = str((query as any).mode) || 'login'
+    const inviteCode = str((query as any).invite_code)
+    const prefer = str((query as any).prefer)
 
     try {
       // The nonce goes into the state, which travels through the provider, and into a cookie,
       // which stays in this browser. The callback accepts only a state that matches the cookie.
       const nonce = randomBytes(32).toString('base64url')
-      const authUrl = buildAuthUrl(provider, orgSlug, mode, nonce)
+      const authUrl = buildAuthUrl(provider, orgSlug, mode, nonce, mode === 'login' && !orgSlug ? prefer : undefined)
       cookie[STATE_COOKIE].set({ value: nonce, ...stateCookieOptions })
       if (inviteCode) cookie[INVITE_COOKIE].set({ value: String(inviteCode), ...stateCookieOptions })
       else cookie[INVITE_COOKIE].set(clearedCookie(stateCookieOptions))
@@ -105,7 +108,7 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
     // Anyone can write a state, and the browser carries it back; only the browser that started
     // this flow holds the cookie with its nonce.
     if (!nonceMatches(parsed.nonce, expectedNonce)) return refuse('state')
-    const { orgSlug, mode } = parsed
+    const { orgSlug, mode, prefer } = parsed
 
     try {
       const accessToken = await exchangeCodeForToken(provider, code)
@@ -135,11 +138,21 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
         return Response.redirect(`${config.oauth.frontendUrl}/auth/register?oauth=1`, 302)
       }
 
-      const { user } = await getOrCreateUser(userInfo, orgSlug, inviteCode)
+      // Which org: the one the sign-in named, else the one its invite is for, else whichever the
+      // person lands in (or chooses, holding an identity-only token until they do).
+      let handoffPayload: Record<string, unknown>
+      const namedOrg = orgSlug ?? (inviteCode ? await inviteOrgSlug(inviteCode) : undefined)
+      if (namedOrg) {
+        const { user } = await getOrCreateUser(userInfo, namedOrg, inviteCode)
+        handoffPayload = { ...user }
+      } else {
+        const result = await signInWithOAuth(userInfo, { prefer })
+        handoffPayload = result.kind === 'choose' ? { ...identityClaims(result.identity) } : { ...result.claims }
+      }
 
       // No session here: the redeem issues it, after reading the account again, so an account
       // deactivated between this redirect and the redeem gets nothing.
-      const handoffCode = await createHandoff('login', { ...user }, LOGIN_HANDOFF_TTL_MS)
+      const handoffCode = await createHandoff('login', handoffPayload, LOGIN_HANDOFF_TTL_MS)
       cookie[HANDOFF_COOKIE].set({ value: handoffCode, ...handoffCookieOptions })
 
       return Response.redirect(`${config.oauth.frontendUrl}/auth/oauth-callback`, 302)
@@ -186,14 +199,18 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
       )
       cookie[PENDING_COOKIE].set(clearedCookie(pendingCookieOptions))
 
-      const token: string = await jwt.sign(user as any)
+      const token: string = await jwt.sign({ ...user })
       cookie.auth.set({ value: token, ...authCookieOptions })
 
-      return { user, token, org: { id: user.orgId, name: body.orgName, slug: body.orgSlug } }
+      return { user, token, org: { id: user.orgId, name: body.orgName, slug: body.orgSlug.toLowerCase() } }
     } catch (err: any) {
       // The account was not created (a taken slug, say): put the pending registration back so
       // the same person can correct the form without another provider round trip.
       await releaseHandoff('register', pendingCode as string)
+      if (err instanceof IdentityError) {
+        set.status = err.status
+        return { message: err.message, status: err.status, code: err.code }
+      }
       set.status = 400
       return { message: err.message }
     }

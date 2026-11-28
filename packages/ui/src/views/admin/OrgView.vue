@@ -83,10 +83,12 @@ import { useI18n } from 'vue-i18n'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useValidation } from '@/composables/useValidation'
 import httpClient from '@/services/http-client'
+import { useAppStore } from '@/store/app'
 
 const { t } = useI18n()
 const { showError, showSuccess } = useSnackbar()
 const { rules } = useValidation()
+const appStore = useAppStore()
 
 const orgs = ref([])
 const loading = ref(false)
@@ -141,16 +143,32 @@ async function handleSave() {
         settings: form.value.settings,
       })
     } else {
-      await httpClient.post('/org', {
+      // The new org is yours (you are its admin); this tab moves into it, like the org menu's
+      // "New organization". The list here only ever shows the org this tab is in.
+      const { data: created } = await httpClient.post('/org', {
         name: form.value.name,
         slug: form.value.slug,
         description: form.value.description,
         settings: form.value.settings,
       })
+      dialog.value = false
+      showSuccess('Organization created')
+      let newId = created?._id ?? created?.id
+      if (!newId) {
+        // Not in the answer: find it among the caller's orgs by its address.
+        const mine = await appStore.fetchOrgs()
+        newId = mine.find((o) => o.slug === form.value.slug)?.id
+      }
+      if (newId) await appStore.switchOrg(String(newId))
+      else fetchOrgs()
+      return
     }
     dialog.value = false
+    if (editItem.value && String(editItem.value._id) === appStore.currentOrg?.id) {
+      appStore.currentOrg = { ...appStore.currentOrg, name: form.value.name }
+    }
     fetchOrgs()
-    showSuccess(editItem.value ? 'Organization updated' : 'Organization created')
+    showSuccess('Organization updated')
   } catch (err) {
     showError(err.response?.data?.message || err.message || 'Operation failed')
   }
@@ -160,8 +178,13 @@ async function confirmDelete(item) {
   if (!confirm(t('messages.confirm.delete', { item: item.name }))) return
   try {
     await httpClient.delete(`/org/${item._id}`)
-    fetchOrgs()
     showSuccess('Organization deleted')
+    // This tab's org is gone: pick another one (or found one).
+    if (String(item._id) === appStore.currentOrg?.id) {
+      window.location.assign('/orgs')
+      return
+    }
+    fetchOrgs()
   } catch (err) {
     showError(err.response?.data?.message || err.message || 'Delete failed')
   }

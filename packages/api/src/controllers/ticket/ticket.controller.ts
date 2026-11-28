@@ -2,23 +2,24 @@ import { Elysia, t } from 'elysia'
 import { ticketDao, projectDao } from 'services/src/dao'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
+import { requireMember } from '../members'
 
 export const ticketController = new Elysia({
   prefix: '/org/:orgId/project/:projectId/ticket',
 })
-  .get('/', async ({ params: { orgId, projectId }, user }) => {
-    if (!user) throw new UnauthorizedError()
-    if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
+  .get('/', async ({ params: { orgId, projectId } }) => {
     return ticketDao.findByOrgId(orgId, projectId)
   })
   .post(
     '/',
     async ({ params: { orgId, projectId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
 
-      const project = await projectDao.findById(projectId)
+      // The project must be THIS org's: a ticket filed under another org's project would carry
+      // that org's key and show up in its lists.
+      const project = await projectDao.findByIdInOrg(projectId, orgId)
       if (!project) throw new NotFoundError('Project not found')
+      await requireMember(body.assigneeId, orgId, 'The assignee')
 
       const seqNum = await ticketDao.getNextSequenceNumber(projectId)
       const key = `${project.key}-${seqNum}`
@@ -58,9 +59,8 @@ export const ticketController = new Elysia({
       }),
     },
   )
-  .get('/:ticketId', async ({ params: { ticketId }, user }) => {
-    if (!user) throw new UnauthorizedError()
-    const ticket = await ticketDao.findById(ticketId)
+  .get('/:ticketId', async ({ params: { orgId, ticketId } }) => {
+    const ticket = await ticketDao.findByIdInOrg(ticketId, orgId)
     if (!ticket) throw new NotFoundError('Ticket not found')
     return ticket
   })
@@ -68,8 +68,8 @@ export const ticketController = new Elysia({
     '/:ticketId',
     async ({ params: { orgId, ticketId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
-      if (user.orgId !== orgId) throw new UnauthorizedError('Forbidden')
-      const ticket = await ticketDao.update(ticketId, body)
+      await requireMember(body.assigneeId, orgId, 'The assignee')
+      const ticket = await ticketDao.updateInOrg(ticketId, orgId, body)
       if (!ticket) throw new NotFoundError('Ticket not found')
       return ticket
     },
@@ -99,8 +99,9 @@ export const ticketController = new Elysia({
       }),
     },
   )
-  .delete('/:ticketId', async ({ params: { ticketId }, user }) => {
+  .delete('/:ticketId', async ({ params: { orgId, ticketId }, user }) => {
     if (!user) throw new UnauthorizedError()
-    await ticketDao.delete(ticketId)
+    const deleted = await ticketDao.deleteInOrg(ticketId, orgId)
+    if (!deleted) throw new NotFoundError('Ticket not found')
     return { message: 'Ticket deleted' }
   })

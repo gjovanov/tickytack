@@ -22,6 +22,9 @@
  * ⚠ It reads NOTHING from the address. The OAuth callback leaves a one-time code in an httpOnly
  * cookie; this view asks the server to redeem it, and the server alone decides who signs in.
  * Anything that arrives in the address is removed from it and ignored.
+ *
+ * The answer is a session in one org, or (a person in several orgs, none named or last used here)
+ * the org picker.
  */
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -38,9 +41,16 @@ onMounted(async () => {
   }
 
   try {
-    await appStore.redeemOAuth()
-    await appStore.fetchMe()
-    router.push({ name: 'timesheet' })
+    const answer = await appStore.redeemOAuth()
+    const pendingInvite = sessionStorage.getItem('ttt_invite_code')
+    if (pendingInvite) {
+      router.push({ name: 'invite', params: { code: pendingInvite } })
+    } else if (answer.needsOrgChoice) {
+      router.push({ name: 'orgs' })
+    } else {
+      await appStore.fetchMe()
+      router.push({ name: 'timesheet' })
+    }
   } catch (e) {
     error.value = e?.response?.data?.message || 'Failed to complete OAuth login'
   }

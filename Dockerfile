@@ -37,6 +37,8 @@ COPY --from=builder /app/packages/config /app/packages/config
 COPY --from=builder /app/packages/reporting /app/packages/reporting
 COPY --from=builder /app/packages/ui/dist /app/packages/ui/dist
 COPY --from=builder /app/packages/ui/package.json /app/packages/ui/package.json
+# One-off data migrations run inside the pod (kubectl exec), against the pod's own MONGODB_URI.
+COPY --from=builder /app/scripts /app/scripts
 
 EXPOSE 3001/tcp
 WORKDIR /app/packages/api

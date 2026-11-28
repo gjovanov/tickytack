@@ -47,6 +47,7 @@ test.describe('JIRA JSON Import', () => {
 
   test.beforeEach(async ({ page }) => {
     await page.goto('/auth/login')
+    await page.getByTestId('specific-org').click()
     await page.getByLabel('Organization').fill('acme-labs')
     await page.getByLabel('Username').fill('sarahc')
     await page.locator('input[type="password"]').fill('admin123')
