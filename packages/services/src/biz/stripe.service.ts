@@ -4,6 +4,42 @@ import { Org } from 'db/src/models/org.model'
 
 const stripe = new Stripe(config.stripe.secretKey)
 
+/**
+ * The fields a webhook's object is read for, in both places they have had. A payload is rendered
+ * in the API version of the webhook ENDPOINT, not the SDK's (stripe-node 20: 2026-01-28.clover),
+ * and 2025-03-31.basil moved them: a subscription's period onto its items, an invoice's
+ * subscription under `parent.subscription_details`. The SDK's types know only the new places.
+ */
+type SubscriptionRef = string | { id: string }
+type SubscriptionPayload = {
+  items?: { data?: ReadonlyArray<{ current_period_end?: number | null }> } | null
+  /** Before basil. */
+  current_period_end?: number | null
+}
+type InvoicePayload = {
+  parent?: { subscription_details?: { subscription?: SubscriptionRef | null } | null } | null
+  /** Before basil: the id, or the object when expanded. */
+  subscription?: SubscriptionRef | null
+}
+
+/**
+ * When the subscription's current period ends, in epoch seconds; null if the payload says nowhere.
+ * Basil and later, on its items (checkout sells one price; with more, the first to end, when the
+ * subscription next bills); before, on the subscription.
+ */
+function currentPeriodEndOf(sub: SubscriptionPayload): number | null {
+  const ends = (sub.items?.data ?? []).flatMap(item => (typeof item.current_period_end === 'number' ? [item.current_period_end] : []))
+  if (ends.length > 0) return Math.min(...ends)
+  return typeof sub.current_period_end === 'number' ? sub.current_period_end : null
+}
+
+/** The id of the subscription an invoice bills; null for an invoice of none. */
+function subscriptionIdOf(invoice: InvoicePayload): string | null {
+  const ref = invoice.parent?.subscription_details?.subscription ?? invoice.subscription
+  if (!ref) return null
+  return typeof ref === 'string' ? ref : ref.id
+}
+
 export const stripeService = {
   async createCheckoutSession(orgId: string, planId: PlanId, userEmail: string) {
     const org = await Org.findById(orgId)
@@ -47,7 +83,9 @@ export const stripeService = {
   },
 
   async handleWebhook(payload: string, signature: string) {
-    const event = stripe.webhooks.constructEvent(payload, signature, config.stripe.webhookSecret)
+    // Async: under Bun, `stripe` is its worker build (the `bun` export condition), whose Web Crypto
+    // cannot verify synchronously. The synchronous `constructEvent` threw on every delivery.
+    const event = await stripe.webhooks.constructEventAsync(payload, signature, config.stripe.webhookSecret)
     switch (event.type) {
       case 'checkout.session.completed': {
         const session = event.data.object as Stripe.Checkout.Session
@@ -67,9 +105,11 @@ export const stripeService = {
         const sub = event.data.object as Stripe.Subscription
         const org = await Org.findOne({ 'subscription.stripeCustomerId': sub.customer as string })
         if (org) {
+          const periodEnd = currentPeriodEndOf(sub)
           await Org.findByIdAndUpdate(org._id, {
             'subscription.status': sub.status,
-            'subscription.currentPeriodEnd': new Date(sub.current_period_end * 1000),
+            // A payload with no period end anywhere keeps the date the org has: no Invalid Date.
+            ...(periodEnd === null ? {} : { 'subscription.currentPeriodEnd': new Date(periodEnd * 1000) }),
             'subscription.cancelAtPeriodEnd': sub.cancel_at_period_end,
           })
         }
@@ -88,8 +128,7 @@ export const stripeService = {
         break
       }
       case 'invoice.payment_failed': {
-        const invoice = event.data.object as Stripe.Invoice
-        const subId = typeof invoice.subscription === 'string' ? invoice.subscription : invoice.subscription?.id
+        const subId = subscriptionIdOf(event.data.object)
         if (subId) {
           const org = await Org.findOne({ 'subscription.stripeSubscriptionId': subId })
           if (org) {
