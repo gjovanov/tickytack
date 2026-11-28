@@ -9,6 +9,7 @@ import { changePassword, createOrgForPerson } from 'services/src/biz/identity/ac
 import { landInOrg, login, orgList, reissueSession, switchOrg } from 'services/src/biz/identity/login.service'
 import { asIdentityClaims, membershipsOf, tokenize } from 'services/src/biz/identity/session.service'
 import { invitedRole } from 'services/src/biz/policy/invites'
+import { activationPendingUntil, assertSeatAvailable, withNewSeat } from 'services/src/biz/policy/seats'
 import { config } from 'config/src'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
@@ -61,6 +62,8 @@ export const authController = new Elysia({ prefix: '/auth' })
         const invited = await invitedRole(invite)
         if (!invited) throw new BadRequestError('Invite is not valid')
         role = invited
+        // The sign-up holds a seat until its activation link runs out: refused now if there is none.
+        await assertSeatAvailable(org._id)
 
         const updated = await inviteDao.incrementUseCount(String(invite._id))
         if (!updated) throw new BadRequestError('Invite could not be used')
@@ -83,16 +86,20 @@ export const authController = new Elysia({ prefix: '/auth' })
       const hashedPassword = await Bun.password.hash(password)
       let user: any
       try {
-        user = await userDao.create({
-          email,
-          username,
-          password: hashedPassword,
-          firstName,
-          lastName,
-          role,
-          orgId: org._id,
-          isActive: false,
-        } as any)
+        const create = () =>
+          userDao.create({
+            email,
+            username,
+            password: hashedPassword,
+            firstName,
+            lastName,
+            role,
+            orgId: org._id,
+            isActive: false,
+            activationPendingUntil: activationPendingUntil(),
+          } as any)
+        // Joining takes a seat of the org's plan; founding an org is its first.
+        user = claimedInvite ? await withNewSeat(org._id, create) : await create()
       } catch (err: any) {
         if (claimedInvite) await inviteDao.releaseUse(claimedInvite).catch(() => undefined)
         if (createdOrg) await orgDao.delete(org._id).catch(() => undefined)
@@ -178,7 +185,9 @@ export const authController = new Elysia({ prefix: '/auth' })
       const user = await userDao.findById(userId)
       if (!user) throw new BadRequestError('Invalid or expired activation token')
 
+      // Active now, so it holds its seat as any active member does (`policy/seats.ts`).
       user.isActive = true
+      user.activationPendingUntil = undefined
       await user.save()
       // The link proved the address: the person is live, and their email verified.
       await completeActivation(user)

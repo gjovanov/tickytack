@@ -2,6 +2,7 @@ import { randomBytes } from 'node:crypto'
 import { Identity, Org, User, type IIdentity, type IOrg, type IUser, type UserRole } from 'db/src/models'
 import { inviteDao } from '../../dao/invite.dao'
 import { invitedRole } from '../policy/invites'
+import { assertSeatAvailable, withNewSeat } from '../policy/seats'
 import { ANY_CASE, normalizeEmail } from './email'
 import { currentPerson, IdentityError, type PersonClaims } from './identity.service'
 import { verifyPassword } from './session.service'
@@ -105,7 +106,8 @@ export async function changePassword(person: PersonClaims, current: string, next
  * Accept an invitation as the signed-in person: a new membership in the invite's org, with the
  * invite's role. The invite is consumed BEFORE the membership is created (`incrementUseCount` is
  * the atomic check that the last use is ours) and given back if creating fails. Every refusal
- * comes before that, so a refusal costs the invite nothing.
+ * comes before that, so a refusal costs the invite nothing; the one exception is the org filling
+ * its last seat in the same moment (`withNewSeat`), and then the use is given back too.
  */
 export async function joinOrgByInvite(
   person: PersonClaims,
@@ -128,11 +130,12 @@ export async function joinOrgByInvite(
   if (refusal) throw refusal
   const role = await invitedRole(invite)
   if (!role) throw new IdentityError('invite_invalid')
+  await assertSeatAvailable(org._id)
 
   const claimed = await inviteDao.incrementUseCount(String(invite._id))
   if (!claimed) throw new IdentityError('invite_invalid')
   try {
-    const member = await createMembership(identity, org, role)
+    const member = await withNewSeat(org._id, () => createMembership(identity, org, role))
     return { member, org, identity }
   } catch (err) {
     await inviteDao.releaseUse(String(invite._id)).catch(() => undefined)

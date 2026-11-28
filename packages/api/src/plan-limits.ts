@@ -1,6 +1,7 @@
 import { PLANS, type PlanId } from 'config/src'
 import { Org } from 'db/src/models'
-import { userDao, projectDao } from 'services/src/dao'
+import { projectDao } from 'services/src/dao'
+import { assertSeatAvailable } from 'services/src/biz/policy/seats'
 import BadRequestError from './errors/BadRequestError'
 
 async function getOrgPlan(orgId: string) {
@@ -9,15 +10,12 @@ async function getOrgPlan(orgId: string) {
   return PLANS[planId] || PLANS.free
 }
 
+/**
+ * The plan's user limit, as an early check (402 `seat_limit`). Seats are counted, and every way
+ * into an org is held to them race-safely, in `services/src/biz/policy/seats.ts`.
+ */
 export async function checkUserLimit(orgId: string) {
-  const plan = await getOrgPlan(orgId)
-  if (plan.limits.maxUsers === -1) return
-  const users = await userDao.findByOrgId(orgId)
-  if (users.length >= plan.limits.maxUsers) {
-    throw new BadRequestError(
-      `User limit reached (${plan.limits.maxUsers}) for the ${plan.name} plan. Upgrade to add more users.`,
-    )
-  }
+  await assertSeatAvailable(orgId)
 }
 
 export async function checkProjectLimit(orgId: string) {

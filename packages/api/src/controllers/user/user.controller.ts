@@ -19,10 +19,10 @@ import {
   membershipChange,
 } from 'services/src/biz/policy/roles'
 import { applyMembershipChange, deleteMembership, precheckMembershipChange } from 'services/src/biz/policy/memberships'
+import { assertSeatAvailable, withNewSeat } from 'services/src/biz/policy/seats'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
-import { checkUserLimit } from '../../plan-limits'
 
 /**
  * A user as the API shows it: never the password hash, the encrypted Jira token or the provider
@@ -47,8 +47,8 @@ const DUPLICATE = 'User with this email or username already exists'
  * belong to the person (`applyAdminIdentityEdit`), and are refused for someone who also works in
  * another org (`identity_shared`).
  *
- * Who may add, change or delete whom is `policy/roles.ts`; the last active admin is
- * `policy/memberships.ts`. Nothing here decides on its own.
+ * Who may add, change or delete whom is `policy/roles.ts`; the last active admin and the plan's
+ * seats are `policy/memberships.ts` and `policy/seats.ts`. Nothing here decides on its own.
  */
 export const userController = new Elysia({ prefix: '/org/:orgId/user' })
   .get('/', async ({ params: { orgId } }) => {
@@ -59,7 +59,7 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
     async ({ params: { orgId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
       const role = assertMayAddMember(user, body.role)
-      await checkUserLimit(orgId)
+      await assertSeatAvailable(orgId)
       // A person's address is never given a second account with a password this admin chose:
       // they are invited, and join by proving it is them.
       if (await emailInUse(body.email, {}, { users: false })) throw new IdentityError('identity_exists', PERSON_EXISTS)
@@ -70,12 +70,14 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
       // onto a merged person unless the operator says so).
       if (await hasUnlinkedUsers(body.email)) {
         try {
-          const created = await userDao.create({
-            ...body,
-            role,
-            password: hashedPassword,
-            orgId: orgId as unknown as import('mongoose').Types.ObjectId,
-          } as any)
+          const created = await withNewSeat(orgId, () =>
+            userDao.create({
+              ...body,
+              role,
+              password: hashedPassword,
+              orgId: orgId as unknown as import('mongoose').Types.ObjectId,
+            } as any),
+          )
           return shown(created)
         } catch (err: any) {
           if (err.code === 11000) throw new BadRequestError(DUPLICATE)
@@ -99,17 +101,19 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
         throw err
       })
       try {
-        const created = await userDao.create({
-          ...body,
-          role,
-          email: normalizeEmail(body.email),
-          password: hashedPassword,
-          identityId: identity._id,
-          orgId: orgId as unknown as import('mongoose').Types.ObjectId,
-        } as any)
+        const created = await withNewSeat(orgId, () =>
+          userDao.create({
+            ...body,
+            role,
+            email: normalizeEmail(body.email),
+            password: hashedPassword,
+            identityId: identity._id,
+            orgId: orgId as unknown as import('mongoose').Types.ObjectId,
+          } as any),
+        )
         return shown(created)
       } catch (err: any) {
-        // A duplicate, or failed: the person made for it goes too.
+        // Refused (no seat, a duplicate) or failed: the person made for it goes too.
         await discardIdentity(identity._id)
         if (err.code === 11000) throw new BadRequestError(DUPLICATE)
         throw err
@@ -165,7 +169,7 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
         if (!edited) throw new NotFoundError('User not found')
       }
 
-      // Role and active state last, held to the last-admin guard (race-safe).
+      // Role and active state last, held to the last-admin and seat guards (race-safe).
       const updated = await applyMembershipChange(orgId, member, change)
       if (!updated) throw new NotFoundError('User not found')
       if (change.reactivate) await adminActivated(updated, orgId)

@@ -8,6 +8,7 @@ import { createIdentity, discardIdentity, hasUnlinkedUsers, IdentityError, linkP
 import { createMembership, credentialRefusalSigningInWith } from './identity/account.service'
 import { landInOrg, type LoginResult } from './identity/login.service'
 import { invitedRole } from './policy/invites'
+import { assertSeatAvailable, SeatLimitError, withNewSeat } from './policy/seats'
 import {
   chooseLanding,
   hasOnlyInactiveMemberships,
@@ -35,9 +36,17 @@ export interface OAuthUserInfo {
  * to whoever just proved the provider account (and, for an address match, the address): they
  * learn about their own accounts, nobody else's. So are `own_password` and `own_credential`: an
  * invitation joined by a person whose password is not their own, or whose only sign-ins are
- * providers that vouch for no address (see `credentialRefusal`).
+ * providers that vouch for no address (see `credentialRefusal`). `seat_limit` is said only with a
+ * valid invite for the org: its plan has no free seat (`policy/seats.ts`).
  */
-export type OAuthRefusalCode = 'no_access' | 'invite' | 'invite_email' | 'choose_org' | 'own_password' | 'own_credential'
+export type OAuthRefusalCode =
+  | 'no_access'
+  | 'invite'
+  | 'invite_email'
+  | 'choose_org'
+  | 'own_password'
+  | 'own_credential'
+  | 'seat_limit'
 
 /**
  * A sign-in refused on purpose, as opposed to one that failed. `code` is what the browser is told;
@@ -65,6 +74,10 @@ export const OAUTH_NO_ACCESS =
   "This sign-in can't be used for that organization. If you already have an account there, sign in with your password or with the provider you used before; otherwise ask an administrator for an invitation."
 
 const noAccess = (reason: string) => new OAuthRefusal('no_access', OAUTH_NO_ACCESS, reason)
+
+/** The org's plan has no free seat: the login page shows its fixed `seat_limit` message. */
+const seatRefusal = (err: unknown) =>
+  err instanceof SeatLimitError ? new OAuthRefusal('seat_limit', err.message, `seat_limit:${err.plan.id}`) : err
 
 /** Several accounts this sign-in could mean, none of them linked to a person yet. */
 export const OAUTH_CHOOSE_ORG = 'This sign-in belongs to accounts in several organizations. Enter your organization and sign in again.'
@@ -476,6 +489,11 @@ export async function getOrCreateUser(
       joining = 'new'
     }
 
+    // A join takes a seat of the org's plan; none left, the invite is not spent.
+    await assertSeatAvailable(org._id).catch((err) => {
+      throw seatRefusal(err)
+    })
+
     // Claim the use BEFORE creating the account: the claim is the atomic check that this use is
     // still available, so two callbacks cannot both spend the last use of one invite.
     const claimed = await inviteDao.incrementUseCount(String(invite._id))
@@ -485,7 +503,7 @@ export async function getOrCreateUser(
     let created: IIdentity | null = null
     try {
       if (joining === 'existing') {
-        user = await createMembership(proven!, org, role)
+        user = await withNewSeat(org._id, () => createMembership(proven!, org, role))
         person = proven
         await recordProof(proven!, info, address)
         await addLegacyLink(user, info)
@@ -502,22 +520,24 @@ export async function getOrCreateUser(
           })
           person = created
         }
-        user = await User.create({
-          email: created ? address : info.email,
-          username: generatedUsername(name),
-          firstName,
-          lastName,
-          role,
-          orgId: org._id,
-          ...(created ? { identityId: created._id } : {}),
-          isActive: true,
-          oauthProviders: [{ provider, providerId }],
-        })
+        user = await withNewSeat(org._id, () =>
+          User.create({
+            email: created ? address : info.email,
+            username: generatedUsername(name),
+            firstName,
+            lastName,
+            role,
+            orgId: org._id,
+            ...(created ? { identityId: created._id } : {}),
+            isActive: true,
+            oauthProviders: [{ provider, providerId }],
+          }),
+        )
       }
     } catch (err) {
       if (created) await discardIdentity(created._id)
       await inviteDao.releaseUse(String(invite._id)).catch(() => undefined)
-      throw err
+      throw seatRefusal(err)
     }
     isNew = true
   }

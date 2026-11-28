@@ -5,6 +5,7 @@ import { IdentityError } from 'services/src/biz/identity/identity.service'
 import { landInOrg } from 'services/src/biz/identity/login.service'
 import { invitedRole } from 'services/src/biz/policy/invites'
 import { assertMayInvite, assertMayManageInvites } from 'services/src/biz/policy/roles'
+import { seatAvailability } from 'services/src/biz/policy/seats'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import { sessionAnswer } from '../auth/session-answer'
@@ -12,7 +13,7 @@ import type { Person } from '../../types'
 
 /**
  * Invitations. Who may manage them, and which role an invitation may give, is
- * `policy/roles.ts`.
+ * `policy/roles.ts`; a join with one takes a seat of the org's plan (`policy/seats.ts`).
  */
 export const inviteController = new Elysia()
   // Public: get invite info by code
@@ -28,6 +29,9 @@ export const inviteController = new Elysia()
       const inviter = await userDao.findById(invite.inviterId)
       // Usable: not expired, revoked or used up, and its creator may still give its role.
       const valid = inviteDao.validate(invite).valid && (await invitedRole(invite)) !== null
+      // Whether the org can take one more member right now, so the page says so before anyone
+      // registers or signs in for nothing. Every join checks again.
+      const seats = valid ? await seatAvailability(invite.orgId) : { available: true, message: null }
 
       return {
         code: invite.code,
@@ -40,6 +44,8 @@ export const inviteController = new Elysia()
         status: invite.status,
         targetEmail: invite.targetEmail || null,
         assignRole: invite.assignRole,
+        seatAvailable: seats.available,
+        seatMessage: seats.message,
       }
     },
   )

@@ -38,6 +38,8 @@ beforeAll(async () => {
   mars = await makeOrg('mars', 'Mars Co')
   await Org.updateOne({ _id: mars._id }, { $set: { 'subscription.plan': 'pro' } })
   jupiter = await makeOrg('jupiter', 'Jupiter Ltd')
+  // Room for everyone who joins it here: these tests are about sign-ins, not seats.
+  await Org.updateOne({ _id: jupiter._id }, { $set: { 'subscription.plan': 'pro' } })
   bossMars = await makeMember(await makePerson('boss@cred.test', 'boss-pass-1'), mars, { username: 'boss', role: 'admin' })
   // An invitation works only while its creator is an admin of its org (policy/invites.ts).
   bossJupiter = await makeMember(await makePerson('jove@cred.test', 'jove-pass-1'), jupiter, { username: 'jove', role: 'admin' })

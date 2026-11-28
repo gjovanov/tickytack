@@ -35,6 +35,13 @@ export interface IUser extends Document {
   /** Absent until the identity migration (or a sign-up on this release) links the person. */
   identityId?: Types.ObjectId
   isActive: boolean
+  /**
+   * A password sign-up waiting for its activation link holds a seat of the org's plan until then
+   * (see `services/src/biz/policy/seats.ts`). Absent on every other membership; switching a
+   * membership off or on clears it. `isActive: false` without it (or with it past) is a membership
+   * that holds no seat.
+   */
+  activationPendingUntil?: Date
   oauthProviders: IOAuthProvider[]
   jiraSettings?: IJiraSettings
   createdAt: Date
@@ -56,6 +63,7 @@ const userSchema = new Schema<IUser>(
     orgId: { type: Schema.Types.ObjectId, ref: 'Org', required: true },
     identityId: { type: Schema.Types.ObjectId, ref: 'Identity' },
     isActive: { type: Boolean, default: true },
+    activationPendingUntil: { type: Date },
     oauthProviders: [
       {
         provider: { type: String, required: true },
