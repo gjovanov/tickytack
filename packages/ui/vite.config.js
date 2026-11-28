@@ -12,6 +12,10 @@ export default defineConfig({
       autoImport: true,
     }),
   ],
+  // autoImport adds each Vuetify component's import only when a page using it is first served, after
+  // the dependency scan. Pre-bundled, every newly seen component re-optimizes and reloads the page
+  // (eight times in a cold e2e run, failing the tests in flight). Served as plain ESM, none does.
+  optimizeDeps: { exclude: ['vuetify'] },
   define: { 'process.env': {} },
   resolve: {
     alias: {
