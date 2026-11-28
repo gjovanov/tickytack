@@ -1,6 +1,6 @@
 import axios, { type InternalAxiosRequestConfig } from 'axios'
 import router from '@/router'
-import { createRefresher, type Refresher, type RefreshOutcome } from './refresher'
+import { createRefresher, isSessionRefusal, type Refresher, type RefreshOutcome } from './refresher'
 import { expiresWithin, session } from './session'
 
 const API_BASE = import.meta.env.VITE_BACKEND_URL ?? ''
@@ -14,9 +14,6 @@ type SentConfig = InternalAxiosRequestConfig & { sentToken?: string; retried?: b
 
 /** A token is renewed this long before it expires, so a request rarely meets an expired one. */
 const REFRESH_MARGIN_MS = 30_000
-
-/** The 401s that are about the tab's session (and that a refresh may cure), as the API codes them. */
-const SESSION_CODES = new Set(['token_expired', 'session_expired'])
 
 /**
  * Requests that do not run on this tab's session: no refresh before them, and their 401 is about
@@ -96,7 +93,8 @@ httpClient.interceptors.response.use(
   async (error) => {
     const config = error.config as SentConfig | undefined
     const status = error.response?.status
-    if (status === 401 && config?.sentToken && !sessionless(config.url) && SESSION_CODES.has(error.response?.data?.code)) {
+    // ⚠ Only the session's own 401s: a 402, 403 or 409 from the policy is the request's answer.
+    if (config?.sentToken && !sessionless(config.url) && isSessionRefusal(status, error.response?.data)) {
       if (!config.retried) {
         config.retried = true
         // Renewed or replaced meanwhile (another request's refresh, a switch): try again with it.

@@ -3,8 +3,44 @@
  * fake refresh endpoint and the real per-tab session (session.ts) on in-memory storage.
  */
 import { describe, expect, it } from 'bun:test'
-import { createRefresher, REFRESH_LOCK, type LockManagerLike, type RefreshResponse } from '../../ui/src/services/refresher'
+import {
+  createRefresher,
+  isSessionRefusal,
+  REFRESH_LOCK,
+  type LockManagerLike,
+  type RefreshResponse,
+} from '../../ui/src/services/refresher'
 import { createSession, type KeyValueStore } from '../../ui/src/services/session'
+
+describe('which answers mean the tab’s session is over', () => {
+  it('a 401 that says so, and nothing else', () => {
+    expect(isSessionRefusal(401, { code: 'token_expired' })).toBe(true)
+    expect(isSessionRefusal(401, { code: 'session_expired' })).toBe(true)
+  })
+
+  it('never a refusal by the policy, a guard, a wrong password or a limit: those are the answer', () => {
+    const answers: Array<[number, string | undefined]> = [
+      [403, 'not_allowed'],
+      [403, 'role_not_grantable'],
+      [403, 'outranked'],
+      [403, 'self_change'],
+      [402, 'seat_limit'],
+      [409, 'last_admin'],
+      [400, 'invalid_role'],
+      // The refresh endpoint's own 403s go to the org picker (`createRefresher`), not through here.
+      [403, 'not_a_member'],
+      [403, 'session_expired'],
+      [401, undefined],
+      [401, 'invalid_credentials'],
+      [429, 'rate_limited'],
+      [500, undefined],
+    ]
+    for (const [status, code] of answers) expect(isSessionRefusal(status, code ? { code } : {})).toBe(false)
+    expect(isSessionRefusal(401, null)).toBe(false)
+    expect(isSessionRefusal(401, 'session_expired')).toBe(false)
+    expect(isSessionRefusal(undefined, undefined)).toBe(false)
+  })
+})
 
 class MemoryStore implements KeyValueStore {
   data = new Map<string, string>()

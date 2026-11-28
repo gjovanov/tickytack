@@ -25,6 +25,20 @@ import { decodeClaims, type SessionApi } from './session'
 
 export type RefreshOutcome = 'refreshed' | 'picker' | 'signed_out' | 'failed'
 
+/** The 401 codes that are about the tab's session, and that a refresh may cure. */
+export const SESSION_CODES: ReadonlySet<string> = new Set(['token_expired', 'session_expired'])
+
+/**
+ * Does this answer say the tab's SESSION is over, so a refresh may cure it? Only a 401 that says
+ * so. Never a refusal by the authorization policy (403 `not_allowed`, 402 `seat_limit`, 409
+ * `last_admin`, ...), a wrong password (a 401 without a code) or a rate limit (429): those are the
+ * answer to the request, shown where it was made, and the session carries on.
+ */
+export function isSessionRefusal(status: number | undefined, body: unknown): boolean {
+  const code = (body as { code?: unknown } | null | undefined)?.code
+  return status === 401 && typeof code === 'string' && SESSION_CODES.has(code)
+}
+
 /** The parts of `fetch`'s answer used here. */
 export interface RefreshResponse {
   status: number
