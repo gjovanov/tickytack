@@ -1,8 +1,16 @@
 import Stripe from 'stripe'
-import { config, PLANS, type PlanId } from 'config/src/index'
+import { config, PLANS } from 'config/src/index'
 import { Org } from 'db/src/models/org.model'
 
 const stripe = new Stripe(config.stripe.secretKey)
+
+/** A plan Stripe sells: one with a price in `config.stripe.priceIds`. Free is never bought. */
+export type PaidPlanId = keyof typeof config.stripe.priceIds
+
+/** Whether `planId` is a plan Stripe sells. Own keys only: `constructor` is no plan. */
+export function isPaidPlan(planId: string): planId is PaidPlanId {
+  return Object.hasOwn(config.stripe.priceIds, planId)
+}
 
 /**
  * The fields a webhook's object is read for, in both places they have had. A payload is rendered
@@ -41,7 +49,7 @@ function subscriptionIdOf(invoice: InvoicePayload): string | null {
 }
 
 export const stripeService = {
-  async createCheckoutSession(orgId: string, planId: PlanId, userEmail: string) {
+  async createCheckoutSession(orgId: string, planId: PaidPlanId, userEmail: string) {
     const org = await Org.findById(orgId)
     if (!org) throw new Error('Organization not found')
 
@@ -52,12 +60,8 @@ export const stripeService = {
       await Org.findByIdAndUpdate(orgId, { 'subscription.stripeCustomerId': customerId })
     }
 
-    const priceId = config.stripe.priceIds[planId as keyof typeof config.stripe.priceIds]
+    const priceId = config.stripe.priceIds[planId]
     if (!priceId) {
-      const validPlans = Object.keys(config.stripe.priceIds)
-      if (!validPlans.includes(planId)) {
-        throw new Error(`Invalid plan: "${planId}". Valid plans: ${validPlans.join(', ')}`)
-      }
       throw new Error(`Stripe price ID not configured for plan "${planId}". Set STRIPE_PRICE_${planId.toUpperCase()} in .env`)
     }
 

@@ -1,7 +1,9 @@
 import { t } from 'elysia'
 import { controller } from '../controller'
-import { stripeService } from 'services/src/biz/stripe.service'
+import { config } from 'config/src'
+import { isPaidPlan, stripeService } from 'services/src/biz/stripe.service'
 import { assertMayManageBilling } from 'services/src/biz/policy/roles'
+import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 
 // AuthService is registered at app level in index.ts, so we reference the derived user.
@@ -14,6 +16,11 @@ export const stripeController = controller('/stripe')
   .post('/checkout', async ({ body, user, error }) => {
     if (!user) throw new UnauthorizedError()
     assertMayManageBilling(user)
+    // The body is any string: a plan Stripe does not sell is refused here, before anything reaches
+    // Stripe (not even the customer `createCheckoutSession` makes first).
+    if (!isPaidPlan(body.planId)) {
+      throw new BadRequestError(`Invalid plan: "${body.planId}". Valid plans: ${Object.keys(config.stripe.priceIds).join(', ')}`)
+    }
     try {
       const result = await stripeService.createCheckoutSession(user.orgId, body.planId, user.email)
       return result

@@ -66,3 +66,24 @@ describe('Billing asks the shared admin policy', () => {
     for (const [path, body] of ROUTES) expect((await call('POST', path, { body })).status).toBe(401)
   })
 })
+
+describe('Checkout sells the paid plans only', () => {
+  it('refuses any other plan with 400, before Stripe is asked', async () => {
+    const { token } = await sessionAs('billing-plan', 'admin')
+    // `constructor` and `toString` were found on the price table's prototype.
+    for (const planId of ['free', 'enterprise', '', 'constructor', 'toString']) {
+      const res = await call('POST', '/api/stripe/checkout', { token, body: { planId } })
+      expect([planId, res.status]).toEqual([planId, 400])
+      expect(await res.json()).toMatchObject({ message: `Invalid plan: "${planId}". Valid plans: pro, business` })
+    }
+    expect(checkout).not.toHaveBeenCalled()
+  })
+
+  it('takes both paid plans', async () => {
+    const { token } = await sessionAs('billing-paid', 'admin')
+    for (const planId of ['pro', 'business']) {
+      expect((await call('POST', '/api/stripe/checkout', { token, body: { planId } })).status).toBe(200)
+    }
+    expect(checkout.mock.calls.map(args => args[1])).toEqual(['pro', 'business'])
+  })
+})
