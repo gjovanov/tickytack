@@ -16,7 +16,7 @@ test.describe('Sessions', () => {
     await page.reload()
     expect((await refreshed).status()).toBe(200)
     await expect(page).toHaveURL(/\/timesheet/)
-    await expect(page.locator('.v-avatar')).toBeVisible()
+    await expect(page.getByTestId('user-menu')).toBeVisible()
   })
 
   test('sign out everywhere ends the person’s other browsers too', async ({ browser }) => {
@@ -28,7 +28,7 @@ test.describe('Sessions', () => {
       await login(a)
       await login(b)
 
-      await a.locator('.v-avatar').click()
+      await a.getByTestId('user-menu').click()
       await a.getByTestId('logout-everywhere').click()
       await a.waitForURL('**/auth/login')
 

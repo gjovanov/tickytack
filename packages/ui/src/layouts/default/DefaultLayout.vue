@@ -102,7 +102,7 @@
       <!-- User menu -->
       <v-menu v-if="appStore.isAuth">
         <template #activator="{ props }">
-          <v-btn icon v-bind="props" size="small">
+          <v-btn icon v-bind="props" size="small" data-testid="user-menu">
             <v-avatar color="primary" size="32">
               <span class="text-caption">{{ appStore.initials }}</span>
             </v-avatar>

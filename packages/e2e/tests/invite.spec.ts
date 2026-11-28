@@ -133,7 +133,7 @@ test.describe('Invite System', () => {
       const inviteCode = await codeEl.textContent()
 
       // Logout
-      await page.locator('.v-avatar').click()
+      await page.getByTestId('user-menu').click()
       await page.getByText('Logout').click()
       await page.waitForURL('**/auth/login', { timeout: 10000 }).catch(() =>
         page.waitForURL('**/landing', { timeout: 5000 }).catch(() => {}))

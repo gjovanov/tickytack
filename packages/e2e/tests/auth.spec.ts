@@ -92,7 +92,7 @@ test.describe('Authentication', () => {
     await page.waitForURL('**/timesheet')
 
     // Click user avatar to open menu
-    await page.locator('.v-avatar').click()
+    await page.getByTestId('user-menu').click()
     // Click logout
     await page.getByText('Logout').click()
 

@@ -75,7 +75,7 @@ test.describe('Billing & Plan Limits', () => {
 
   test('non-admin cannot access billing', async ({ page }) => {
     // Logout
-    await page.locator('.v-avatar').click()
+    await page.getByTestId('user-menu').click()
     await page.getByText('Logout').click()
     await page.waitForURL('**/auth/login')
 
