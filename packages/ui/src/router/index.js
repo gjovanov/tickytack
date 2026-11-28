@@ -1,7 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from './routes'
 import { session } from '@/services/session'
-import { inviteRoute } from '@/services/invite-link'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -26,12 +25,8 @@ router.beforeEach((to) => {
     return { name: 'orgs' }
   }
   if (isGuest && token) {
-    // Authenticated users on guest pages (landing) go to home
-    const pendingInvite = sessionStorage.getItem('pending_invite_code')
-    if (pendingInvite) {
-      sessionStorage.removeItem('pending_invite_code')
-      return inviteRoute(pendingInvite)
-    }
+    // Authenticated users on guest pages (landing) go to home. An invitation waiting for a sign-in
+    // is taken up by the sign-in pages (`services/invite-link.ts`), not here.
     return personOnly ? { name: 'orgs' } : { name: 'home' }
   }
   return true
