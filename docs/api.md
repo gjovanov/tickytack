@@ -2,6 +2,58 @@
 
 All endpoints are prefixed with `/api`. Authentication is via JWT in httpOnly cookies.
 
+## Authorization
+
+One policy decides who may do what (`packages/services/src/biz/policy/`); no route carries a rule
+of its own. The web app shows only what the policy allows (`packages/ui/src/services/permissions.ts`,
+held to the same answers by `packages/tests/unit/permissions-parity.test.ts`).
+
+**Roles** rank admin > manager > member.
+
+- **Giving a role** (adding a member, changing a role, an invitation's role): admins give any
+  role, managers `member` only, members none. An invitation's role is checked when it is created
+  and again whenever someone joins with it: its creator must still be an active member of its org
+  who may give that role, or the invitation is no longer valid.
+- **Acting on a membership** (changing it, switching it off or on, deleting it): the caller must
+  outrank the member; an admin may act on another admin. Admins and managers add and change
+  members; only admins delete them, manage invitations and change or delete the org.
+- **Nobody** changes their own role, or switches off or deletes their own membership. Their own
+  name, username, email and password they may still edit.
+- **The last active admin** of an org is never demoted, switched off or deleted (409).
+
+**Seats.** Every way into an org takes a seat of its plan: an admin or manager adding a member,
+a password registration with an invitation, an OAuth sign-in with an invitation, a signed-in
+person accepting one, and switching a membership back on. A seat is a membership that is active,
+or a password sign-up whose activation link is still live; switched-off memberships hold none.
+`maxUsers: -1` is unlimited. Founding an org takes its first seat. A downgrade removes nobody:
+adding is refused until the org is back under its limit. Two joins racing for the last seat never
+both get it.
+
+**Records.** Time entries are personal: a member reads and changes only their own; managers and
+admins every entry in their org. The same holds for listings, summaries and exports (`userId`
+names someone else's; without it, the caller's own); an import is always the caller's own.
+Projects and tickets are shared by the org: projects are created and edited by admins and managers
+(also by importing them from Jira) and deleted by admins; tickets by anyone in the org. Every
+by-id lookup carries the route's org in its query.
+
+**Refusals** answer `{ message, status, code }`:
+
+| Status | `code` | When |
+|--------|--------|------|
+| 400 | `invalid_role` | not one of `admin`, `manager`, `member` |
+| 402 | `seat_limit` | the org's plan has no free seat (the plan's own message) |
+| 403 | `not_allowed` | the caller's role does not do this at all |
+| 403 | `role_not_grantable` | the caller may not give that role |
+| 403 | `outranked` | the caller does not outrank the member |
+| 403 | `self_change` | their own role, switch or membership |
+| 409 | `last_admin` | the org would be left without an active admin |
+
+A record out of the caller's reach is **404**, as if it did not exist; a listing of someone else's
+entries is empty. A role refusal is never 401 (the web app signs the tab out on a 401). An OAuth
+sign-in refused for want of a seat comes back to `/auth/login?error=seat_limit`.
+
+Single records are answered as JSON.
+
 ## Auth
 
 | Method | Path | Description |
@@ -45,17 +97,17 @@ Returns user object and sets `ttt_token` httpOnly cookie.
 |--------|------|------|-------------|
 | `GET` | `/org` | any | List user's organizations |
 | `GET` | `/org/:orgId` | any | Get organization details |
-| `PUT` | `/org/:orgId` | admin | Update organization |
-| `DELETE` | `/org/:orgId` | admin | Delete organization |
+| `PUT` | `/org/:orgId` | admin (403 otherwise) | Update organization |
+| `DELETE` | `/org/:orgId` | admin (403 otherwise) | Delete organization |
 
 ## Users
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/org/:orgId/user` | any | List users in org |
-| `POST` | `/org/:orgId/user` | admin/manager | Create user |
-| `PUT` | `/org/:orgId/user/:userId` | admin/manager | Update user |
-| `DELETE` | `/org/:orgId/user/:userId` | admin | Delete user |
+| `GET` | `/org/:orgId/user` | any | List users in org (never a password, Jira token or provider link) |
+| `POST` | `/org/:orgId/user` | admin (any role), manager (`member`) | Create user; takes a seat |
+| `PUT` | `/org/:orgId/user/:userId` | admin/manager, outranking the member | Update user; switching on takes a seat |
+| `DELETE` | `/org/:orgId/user/:userId` | admin, not themselves | Delete the membership (the person keeps their sign-in) |
 
 ### POST/PUT Body
 
@@ -124,11 +176,11 @@ Ticket `key` is auto-generated on create: `{projectKey}-{sequenceNumber}`.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/org/:orgId/timeentry?startDate=&endDate=` | any | Get entries by date range |
-| `GET` | `/org/:orgId/timeentry/summary?startDate=&endDate=` | any | Get daily summary |
-| `POST` | `/org/:orgId/timeentry` | any | Create time entry |
-| `PUT` | `/org/:orgId/timeentry/:id` | any | Update time entry |
-| `DELETE` | `/org/:orgId/timeentry/:id` | any | Delete time entry |
+| `GET` | `/org/:orgId/timeentry?startDate=&endDate=` | any | Get entries by date range (own; see `userId`) |
+| `GET` | `/org/:orgId/timeentry/summary?startDate=&endDate=` | any | Get daily summary (own; see `userId`) |
+| `POST` | `/org/:orgId/timeentry` | any | Create time entry (always the caller's own) |
+| `PUT` | `/org/:orgId/timeentry/:id` | own; admin/manager: anyone's | Update time entry (404 otherwise) |
+| `DELETE` | `/org/:orgId/timeentry/:id` | own; admin/manager: anyone's | Delete time entry (404 otherwise) |
 
 ### GET Query Parameters
 
@@ -136,7 +188,7 @@ Ticket `key` is auto-generated on create: `{projectKey}-{sequenceNumber}`.
 |-------|------|-------------|
 | `startDate` | `yyyy-MM-dd` | Range start (required) |
 | `endDate` | `yyyy-MM-dd` | Range end (required) |
-| `userId` | ObjectId | Filter by user (defaults to current user) |
+| `userId` | ObjectId | Whose entries (defaults to the caller). Someone else's only for admins and managers; a member naming anyone else gets `[]` |
 
 ### POST Body
 
@@ -180,7 +232,7 @@ All fields optional. Duration is recalculated when both `startTime` and `endTime
   "startDate": "yyyy-MM-dd (required)",
   "endDate": "yyyy-MM-dd (required)",
   "locale": "en | de (optional, default: en)",
-  "userId": "string (optional)",
+  "userId": "string (optional: whose timesheet; admins and managers only, a member naming anyone else gets 'No data to export')",
   "descriptionOverrides": {
     "entryId": "custom description text"
   }
@@ -195,6 +247,16 @@ All fields optional. Duration is recalculated when both `startTime` and `endTime
 Both return binary file downloads with `Content-Disposition: attachment`.
 
 See [Export Details](export.md) for column layout and formula documentation.
+
+## Invitations
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/invite/:code` | public | Invitation info: `isValid`, and `seatAvailable` / `seatMessage` (whether the org has a free seat now) |
+| `POST` | `/invite/:code/accept` | signed-in person | Join the invitation's org (takes a seat) |
+| `GET` | `/org/:orgId/invite` | admin | List invitations |
+| `POST` | `/org/:orgId/invite` | admin | Create one: `{ targetEmail?, maxUses?, assignRole?, expiresInHours? }` |
+| `DELETE` | `/org/:orgId/invite/:inviteId` | admin | Revoke one |
 
 ## Health
 
