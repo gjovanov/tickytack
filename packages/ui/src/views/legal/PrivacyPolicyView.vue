@@ -8,7 +8,7 @@
         </router-link>
 
         <h1 class="text-h3 font-weight-bold mb-2">Privacy Policy</h1>
-        <p class="text-body-2 legal-muted mb-8">Last updated: February 2026</p>
+        <p class="text-body-2 legal-muted mb-8">Last updated: November 2026</p>
 
         <section class="mb-8">
           <h2 class="text-h5 font-weight-bold mb-3">1. Introduction</h2>
@@ -65,10 +65,14 @@
         <section class="mb-8">
           <h2 class="text-h5 font-weight-bold mb-3">3. Cookies and Local Storage</h2>
           <p class="text-body-1 legal-muted">
-            TickyTack uses your browser's local and session storage to store your JWT authentication
-            token (each browser tab keeps its own), the organization you last worked in, your theme
-            preference, and language setting. We do not use third-party tracking cookies. No advertising cookies or
-            analytics trackers are embedded in the application.
+            TickyTack uses your browser's local and session storage to store your sign-in token (each
+            browser tab keeps its own, valid for 15 minutes), the organization you last worked in, your
+            theme preference, and language setting. It also sets strictly necessary first-party cookies
+            that page scripts cannot read: one keeps you signed in while you use TickyTack (it lapses
+            after 30 days without use and after 90 days at most, and signing out deletes it), and
+            short-lived ones secure a sign-in through Google, Facebook, GitHub, LinkedIn or Microsoft.
+            We do not use third-party tracking cookies. No advertising cookies or analytics trackers
+            are embedded in the application.
           </p>
         </section>
 
