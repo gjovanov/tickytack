@@ -45,15 +45,18 @@ its configuration from the `tickytack-secret`.
 
 Secrets (`tickytack-secret`, `mongodb-secret`) are sealed via Bitnami SealedSecrets and committed to git under `k8s/base/sealed/`.
 
-**Database access: never run `mongosh` inside `mongodb-0`.** The container's 512Mi limit
-holds mongod alone; a `kubectl exec mongodb-0 -- mongosh …` on 2026-11-28 OOM-killed mongod
-(exit 137, one restart, no loss). Run scripts in the app pod instead, which has its own
+**Database access: nothing but mongod runs inside `mongodb-0`.** The container's 512Mi limit
+holds mongod alone. On 2026-11-28 a `kubectl exec mongodb-0 -- mongosh …` OOM-killed mongod,
+and so, at 21:01Z, did a `mongodump` run there, after seven had gone through that day (exit
+137, a restart each, no loss). Run scripts in the app pod instead, which has its own
 memory and the right `MONGODB_URI`:
 `kubectl -n tickytack exec -i deploy/tickytack -- sh -c 'cd /app && bun run scripts/<x>.ts'`
 (one-off code: pipe it in and `bun -e`). Data migrations ship in `scripts/` (copied into the
-image) and are dry runs unless given `--execute`. Back up first, from the host:
-`kubectl -n tickytack exec mongodb-0 -- sh -c 'mongodump --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db tickytack --archive --gzip' > ~/backups/tickytack/<name>.archive.gz`
-(mongodump is small; it ran fine there). Backups live on mars in `~/backups/tickytack/`.
+image) and are dry runs unless given `--execute`. Back up first, on mars:
+`bash ~/tickytack-deploy/scripts/backup/backup.sh --label pre-<what>`. It runs mongodump on mars,
+in a throwaway `mongo:7` container through a port-forward, and the dump joins the nightly
+rotation and the encrypted offsite copy. Backups live on mars in `~/backups/tickytack/`: see
+docs/deployment.md, "Backups and restore".
 A person's request to erase their data (privacy@) is `scripts/erase-person.ts`, run the same way:
 see docs/deployment.md, "Erasing a person on request".
 

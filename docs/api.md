@@ -195,6 +195,9 @@ still bills is left without an active member, and logged as an error for the ope
 A request by email to privacy@ gets the same erasure from the operator's script
 (`scripts/erase-person.ts`, see [deployment](deployment.md#erasing-a-person-on-request)). Its
 confirmation code is looked up at the same status route; the record holds no address.
+Either way the record keeps the ids the erasure takes (`erased`), written before anything goes:
+the API applies them again whenever it starts (`reapplyErasures`), so an erasure cut short is
+finished, and one a restored backup undoes is done again ([deployment](deployment.md#backups-and-restore)).
 
 ## Users
 

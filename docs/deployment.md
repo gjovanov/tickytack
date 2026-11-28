@@ -134,6 +134,8 @@ once (`POST /facebook/data-deletion`).
 In production, run it in the app pod, never in `mongodb-0`, and back up first:
 
 ```bash
+# On mars: a dump that joins the rotation (see "Backups and restore").
+bash ~/tickytack-deploy/scripts/backup/backup.sh --label pre-erasure
 # What would go: the account, each membership with what happens to its org, sessions, emails.
 kubectl -n tickytack exec deploy/tickytack -- sh -c 'cd /app && bun run scripts/erase-person.ts someone@example.com'
 # Erase. Takes about 35 s: it waits for the API's 30 s session cache, then sweeps again.
@@ -148,5 +150,37 @@ person anyway and leaves that org without an active member). A membership of *an
 that carries the address is listed and kept: ask whether that account is theirs too.
 
 The run ends with a confirmation code. Reply to the person with it and the status page,
-`https://tickytack.app/deletion-status?id=<code>`. The record holds no address. The backups in
-`~/backups/tickytack/` on mars still hold the person's data until they are deleted.
+`https://tickytack.app/deletion-status?id=<code>`. The record holds no address, only the ids the
+erasure took, written before anything goes: if the run is cut short, the API finishes the erasure
+when it next starts. Backups taken before the erasure still hold the person's data until they are
+rotated out (35 days at most); should one be restored, the API erases them again before it serves
+(see "Backups and restore").
+
+## Backups and restore
+
+On mars, from its crontab, with the scripts in `tickytack-deploy/scripts/backup/` (its README has
+the detail):
+
+- **02:40 nightly**: `backup.sh` dumps the `tickytack` database to `~/backups/tickytack/` with a
+  manifest (size, sha256, every collection's count). mongodump runs on mars in a throwaway
+  `mongo:7` container through a port-forward, never in `mongodb-0`. Every dump is kept 14 days,
+  one taken on a Sunday (UTC) 35 days, and the newest always. That is what the Privacy Policy
+  says (section 6). Dumps taken before a deploy or a data change (`--label pre-<what>`) are
+  rotated the same way.
+- **Offsite**: each dump and manifest is encrypted with `age` (LGR's recipient: the private key is
+  not on mars) and copied to Google Drive, `gdrive:TickyTack/Backups`, which keeps the same
+  rotation and deletes past Drive's bin.
+- **Sundays 04:50**: `restore-test.sh` restores the newest dump into a throwaway `mongo:7` on mars,
+  compares every collection's count with the manifest, and downloads the offsite copies to compare
+  them byte for byte.
+- **Status**: `~/backups/tickytack/status/backup.json` and `restore-test.json` (the last run of each);
+  the cron output in `~/backups/tickytack/log/`.
+
+**Restoring** production: `bash ~/tickytack-deploy/scripts/backup/restore.sh <archive-name>` shows
+what it would do; `--execute` does it. It dumps what is there first (`pre-restore`), restores every
+collection but `datadeletionrequests` with `--drop`, keeps the live ledger of erasures and tops it
+up from the dumps, runs `scripts/reapply-erasures.ts` in the app pod, and replaces the pod. Every
+start of the API applies the ledger again before it serves (`reapplyErasures`, logged as
+`Erasures: …`): an erasure that a restored dump undid is done again. It goes by ids only, so an
+account made since with the same address stays. After a total loss, erasures made after the
+newest dump are in no ledger: run `erase-person.ts` again for each privacy@ request answered since.
