@@ -111,6 +111,7 @@ Login: Organization `sample-co` / Username `gjovanov` / Password `admin123`
 | `bun run dev:ui` | Start Vite dev server (port 3000) |
 | `bun run build:ui` | Production UI build |
 | `bun run test` | Run integration tests |
+| `bun run typecheck` | Type-check the API, web app, tests and e2e suite: 0 errors before a merge |
 | `bun run test:e2e` | Run Playwright E2E tests |
 
 ## Documentation
