@@ -32,6 +32,12 @@ or a password sign-up whose activation link is still live; switched-off membersh
 adding is refused until the org is back under its limit. Two joins racing for the last seat never
 both get it.
 
+**Sign-ups that never activate.** An activation link lasts 24 hours (`ACTIVATION_TOKEN_TTL_MINUTES`),
+and a new one can be asked for (`POST /auth/activation/resend`). 30 days after a sign-up's last link
+ran out, the server removes it, with the org it founded when nobody else is in it; asking for a new
+link starts a new 30 days. Admins see sign-ups awaiting activation on the Users page and turn one
+away by deleting it: it is not active, so switching it off changes nothing.
+
 **Records.** Time entries are personal: a member reads and changes only their own; managers and
 admins every entry in their org. The same holds for listings, summaries and exports (`userId`
 names someone else's; without it, the caller's own); an import is always the caller's own.

@@ -71,7 +71,7 @@ export default {
     password: 'Password',
     isActive: 'Active',
     awaitingActivation:
-      'Awaiting activation: this person registered and has not opened their activation link yet. They can ask for a new one at any time; delete them to turn them away.',
+      'Awaiting activation: this person registered and has not opened their activation link yet. They can ask for a new one at any time; delete them to turn them away. If they never activate, they are removed 30 days after their last link ran out.',
     addUser: 'Add User',
     editUser: 'Edit User',
     ownRoleHint: 'Your own role is changed by another admin.',

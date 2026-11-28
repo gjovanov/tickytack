@@ -20,9 +20,10 @@ import { ANY_CASE, normalizeEmail } from './email'
  * and a new link, the older one void. A hold that has run out takes a seat again as any join
  * does, race-safely (`keepSeat`); an org with none left gets nothing sent. A membership an admin
  * switched off or on has no `activationPendingUntil`, so it is never renewed: an old sign-up does
- * not come back past an admin's decision. A sign-up waits until it activates or an admin deletes
- * it: it is not on, so switching it off is no change (`membershipChange`), and the Users page
- * shows it as awaiting activation.
+ * not come back past an admin's decision. A sign-up waits until it activates, an admin deletes it
+ * (it is not on, so switching it off is no change: `membershipChange`), or it is removed 30 days
+ * after its last link ran out (`signup-expiry.service.ts`). The Users page shows it as awaiting
+ * activation.
  *
  * The answer is the same for every address, and so is the work before it: one lookup. Renewing
  * and sending follow in the background (`flushActivationLinks` waits for them, in the tests).

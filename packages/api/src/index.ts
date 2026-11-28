@@ -4,6 +4,7 @@ import swagger from '@elysiajs/swagger'
 
 import { connectDB } from 'db/src/connection'
 import logger from 'services/src/logger/logger'
+import { expireAbandonedSignups } from 'services/src/biz/identity/signup-expiry.service'
 
 import { createApp } from './app'
 import { normalizeAddress, registerSocketAddress } from './client-address'
@@ -89,6 +90,13 @@ const server = Bun.serve({
 logger.info(
   `🦊 TickyTack API is running at http://${server.hostname}:${server.port}`,
 )
+
+// Sign-ups never activated are removed 30 days after their last link ran out
+// (`signup-expiry.service.ts`): a minute after start, then every 6 hours.
+const expireSignups = () =>
+  expireAbandonedSignups().catch((err) => logger.warn(`Removing sign-ups never activated failed: ${err?.message ?? err}`))
+setTimeout(expireSignups, 60_000)
+setInterval(expireSignups, 6 * 60 * 60_000)
 
 export { app }
 export type App = typeof app

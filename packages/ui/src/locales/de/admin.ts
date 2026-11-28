@@ -71,7 +71,7 @@ export default {
     password: 'Passwort',
     isActive: 'Aktiv',
     awaitingActivation:
-      'Wartet auf Aktivierung: Diese Person hat sich registriert und ihren Aktivierungslink noch nicht geöffnet. Sie kann jederzeit einen neuen anfordern; löschen Sie sie, um sie abzuweisen.',
+      'Wartet auf Aktivierung: Diese Person hat sich registriert und ihren Aktivierungslink noch nicht geöffnet. Sie kann jederzeit einen neuen anfordern; löschen Sie sie, um sie abzuweisen. Aktiviert sie sich nie, wird sie 30 Tage nach Ablauf ihres letzten Links entfernt.',
     addUser: 'Benutzer hinzufügen',
     editUser: 'Benutzer bearbeiten',
     ownRoleHint: 'Ihre eigene Rolle ändert ein anderer Administrator.',

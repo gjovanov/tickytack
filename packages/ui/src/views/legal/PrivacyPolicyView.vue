@@ -127,6 +127,8 @@
             We retain your account data and associated content for as long as your account is active.
             If you delete your account, we will remove your personal data within 30 days, except where
             retention is required by law or for legitimate business purposes (e.g., billing records).
+            A sign-up that is never activated is deleted 30 days after its last activation link
+            expired, together with the organization it created if nobody else is in it.
             Website analytics records (section 2.6) are deleted after two years. Aggregated, anonymized
             data may be retained indefinitely for analytical purposes.
           </p>
