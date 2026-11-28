@@ -50,9 +50,10 @@ export const stateCookieOptions = {
 }
 
 /**
- * The invite code a flow was started with, if any, kept beside the state nonce with the same
- * options. It stays in this browser rather than riding in the `state` through the provider: an
- * invite that names no email is a bearer secret.
+ * The invite code a flow joins with, if any, kept beside the state nonce with the same options.
+ * Set by `POST /api/oauth/invite` (JSON, so only the web app's own page can set it) just before the
+ * flow starts with `invite=1`; never from an address. It stays in this browser rather than riding
+ * in the `state` through the provider: an invite that names no email is a bearer secret.
  */
 export const INVITE_COOKIE = 'oauth_invite'
 

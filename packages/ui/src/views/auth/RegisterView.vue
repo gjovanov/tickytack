@@ -105,7 +105,7 @@
                 {{ error }}
                 <!-- This address already has an account: sign in, then join or create the org there. -->
                 <div v-if="errorCode === 'identity_exists'" class="mt-2">
-                  <router-link :to="{ name: 'auth.login', query: inviteCode ? { invite: inviteCode } : {} }">
+                  <router-link :to="{ name: 'auth.login' }">
                     {{ $t('auth.register.loginLink') }}
                   </router-link>
                 </div>
@@ -156,6 +156,8 @@ import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/store/app'
 import { useI18n } from 'vue-i18n'
 import { useValidation } from '@/composables/useValidation'
+import httpClient from '@/services/http-client'
+import { forgetInvite, pendingInvite } from '@/services/invite-link'
 
 const { t } = useI18n()
 const { rules } = useValidation()
@@ -195,13 +197,12 @@ const oauthProviders = [
 // rules provided by useValidation composable
 
 onMounted(async () => {
-  // Check for invite code
-  const invite = route.query.invite || sessionStorage.getItem('ttt_invite_code')
+  // The invitation this tab is accepting, from session storage: never from the address.
+  const invite = pendingInvite()
   if (invite) {
     inviteCode.value = invite
-    sessionStorage.setItem('ttt_invite_code', invite)
     try {
-      const { data } = await (await import('@/services/http-client')).default.get(`/invite/${invite}`)
+      const { data } = await httpClient.post('/invite/lookup', { code: invite })
       if (data.isValid) {
         inviteOrgName.value = data.orgName
         inviteOrgSlug.value = data.orgSlug
@@ -235,12 +236,19 @@ function autoSlug() {
   form.value.orgSlug = form.value.orgName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')
 }
 
-function oauthRegister(provider) {
+async function oauthRegister(provider) {
   // With an invite this is not a registration: it joins the invited org, and the server admits
-  // an identity that is not yet a member only with the invite. Without one, `mode=register`
-  // creates a new org as before.
+  // an identity that is not yet a member only with the invite. The invite goes to the server in a
+  // request's body first (an httpOnly cookie for the callback), and the flow says only `invite=1`:
+  // no code in the address. Without one, `mode=register` creates a new org as before.
   if (inviteCode.value && inviteOrgSlug.value) {
-    const q = new URLSearchParams({ mode: 'login', org_slug: inviteOrgSlug.value, invite_code: inviteCode.value })
+    try {
+      await httpClient.post('/oauth/invite', { code: inviteCode.value })
+    } catch (err) {
+      error.value = err.response?.data?.message || t('errors.generic')
+      return
+    }
+    const q = new URLSearchParams({ mode: 'login', org_slug: inviteOrgSlug.value, invite: '1' })
     window.location.href = `/api/oauth/${provider}?${q}`
     return
   }
@@ -263,7 +271,7 @@ async function handleRegister() {
         orgSlug: form.value.orgSlug,
         username: form.value.username,
       })
-      sessionStorage.removeItem('ttt_invite_code')
+      forgetInvite()
       router.push({ name: 'timesheet' })
     } else {
       const payload = { ...form.value }
@@ -272,7 +280,7 @@ async function handleRegister() {
       }
       // A password sign-up is activated from the emailed link; there is no session before that.
       await appStore.register(payload)
-      sessionStorage.removeItem('ttt_invite_code')
+      forgetInvite()
       router.push({ name: 'auth.login', query: { registered: '1' } })
     }
   } catch (err) {

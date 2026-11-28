@@ -94,12 +94,16 @@ function cookieFrom(res: Response, name: string): string {
 }
 
 /** Start a flow without an org, then come back from the provider; answers the callback. */
-async function signIn(provider: string, query = '') {
-  const start = await call('GET', `/api/oauth/${provider}${query ? `?${query}` : ''}`)
+/** A sign-in as the web app starts one; with an invite, put in the browser first (`POST /api/oauth/invite`). */
+async function signIn(provider: string, query = '', invite?: string) {
+  const put = invite === undefined ? undefined : await call('POST', '/api/oauth/invite', { body: { code: invite } })
+  if (put) expect(put.status).toBe(204)
+  const q = [query, put ? 'invite=1' : ''].filter(Boolean).join('&')
+  const start = await call('GET', `/api/oauth/${provider}${q ? `?${q}` : ''}`)
   expect(start.status).toBe(302)
   const location = new URL(start.headers.get('location') || '')
   const state = location.searchParams.get('state') || ''
-  const cookie = [cookieFrom(start, 'oauth_state'), cookieFrom(start, 'oauth_invite')].filter(Boolean).join('; ')
+  const cookie = [cookieFrom(start, 'oauth_state'), put ? cookieFrom(put, 'oauth_invite') : ''].filter(Boolean).join('; ')
   return call('GET', `/api/oauth/callback/${provider}?code=c&state=${encodeURIComponent(state)}`, { cookie })
 }
 
@@ -241,7 +245,7 @@ describe('joining through an invitation while signing in with a provider', () =>
   it('a password the person did not choose keeps them out, even when they sign in with Google', async () => {
     const invite = await inviteToGamma()
     google('g-kim', 'kim@oauth.test')
-    expectRefused(await signIn('google', `invite_code=${invite.code}`), 'own_password')
+    expectRefused(await signIn('google', '', invite.code), 'own_password')
     expect(await uses(invite)).toBe(0)
     expect(await inGamma(kim)).toBeNull()
   })
@@ -250,7 +254,7 @@ describe('joining through an invitation while signing in with a provider', () =>
     await Identity.updateOne({ _id: kim._id }, { $set: { passwordSetBy: 'self' } })
     const invite = await inviteToGamma()
     google('g-kim', 'kim@oauth.test')
-    const body = await redeem(await signIn('google', `invite_code=${invite.code}`))
+    const body = await redeem(await signIn('google', '', invite.code))
     expect(body.org.slug).toBe('gamma')
     expect((await verify(body.token)).iid).toBe(String(kim._id))
     expect(await uses(invite)).toBe(1)
@@ -260,7 +264,7 @@ describe('joining through an invitation while signing in with a provider', () =>
   it('a person whose only sign-in is a Microsoft account stays out', async () => {
     const invite = await inviteToGamma()
     microsoft('ms-mo', 'mo@oauth.test')
-    expectRefused(await signIn('microsoft', `invite_code=${invite.code}`), 'own_credential')
+    expectRefused(await signIn('microsoft', '', invite.code), 'own_credential')
     expect(await uses(invite)).toBe(0)
     expect(await inGamma(mo)).toBeNull()
   })
@@ -268,7 +272,7 @@ describe('joining through an invitation while signing in with a provider', () =>
   it('a person who signs in with a confirmed Google account, and has no password, joins', async () => {
     const invite = await inviteToGamma()
     google('g-nia', 'nia@oauth.test')
-    const body = await redeem(await signIn('google', `invite_code=${invite.code}`))
+    const body = await redeem(await signIn('google', '', invite.code))
     expect(body.org.slug).toBe('gamma')
     expect(await inGamma(nia)).not.toBeNull()
   })

@@ -146,12 +146,18 @@ function expectRefused(res: Response, reason: string) {
 type Flow = { provider: string; state: string; cookie: string }
 
 /** Start a flow the way a browser does: the `state` sent to the provider, and the cookies set. */
-async function startFlow(query: string, provider = 'google'): Promise<Flow> {
-  const res = await call('GET', `/api/oauth/${provider}?${query}`)
+/**
+ * Start a flow as the web app does. With an invite, it first puts the invite in the browser
+ * (`POST /api/oauth/invite`, a cookie for the callback), then starts with `invite=1`.
+ */
+async function startFlow(query: string, provider = 'google', invite?: string): Promise<Flow> {
+  const put = invite === undefined ? undefined : await call('POST', '/api/oauth/invite', { body: { code: invite } })
+  if (put) expect(put.status).toBe(204)
+  const res = await call('GET', `/api/oauth/${provider}?${[query, put ? 'invite=1' : ''].filter(Boolean).join('&')}`)
   expect(res.status).toBe(302)
   const state = new URL(res.headers.get('location') || '').searchParams.get('state') || ''
   expect(state).not.toBe('')
-  const cookie = [cookieFrom(res, 'oauth_state'), cookieFrom(res, 'oauth_invite')].filter(Boolean).join('; ')
+  const cookie = [cookieFrom(res, 'oauth_state'), put ? cookieFrom(put, 'oauth_invite') : ''].filter(Boolean).join('; ')
   return { provider, state, cookie }
 }
 
@@ -356,7 +362,7 @@ describe('OAuth sign-in: naming an organization is not membership', () => {
     const inv = await invite(closed!._id, { assignRole: 'manager' })
     google('g-stranger', 'stranger@example.test')
 
-    const res = await finish(await startFlow(`org_slug=closed-corp&invite_code=${inv.code}`))
+    const res = await finish(await startFlow('org_slug=closed-corp', 'google', inv.code))
 
     expect(res.headers.get('location')).toBe(`${FRONTEND}/auth/oauth-callback`)
     const joined = await User.findOne({ email: 'stranger@example.test', orgId: closed!._id })
@@ -372,7 +378,7 @@ describe('OAuth sign-in: naming an organization is not membership', () => {
     const inv = await invite(other._id)
     google('g-cross', 'cross@example.test')
 
-    const res = await finish(await startFlow(`org_slug=target-corp&invite_code=${inv.code}`))
+    const res = await finish(await startFlow('org_slug=target-corp', 'google', inv.code))
 
     expect(await User.countDocuments({ email: 'cross@example.test' })).toBe(0)
     expectRefused(res, 'invite')
@@ -384,7 +390,7 @@ describe('OAuth sign-in: naming an organization is not membership', () => {
     const inv = await invite(pinned._id, { targetEmail: 'the.real.hire@example.test' })
     google('g-pinned', 'someone.else@example.test')
 
-    const res = await finish(await startFlow(`org_slug=pinned-corp&invite_code=${inv.code}`))
+    const res = await finish(await startFlow('org_slug=pinned-corp', 'google', inv.code))
 
     expect(await User.countDocuments({ email: 'someone.else@example.test' })).toBe(0)
     expectRefused(res, 'invite_email')
@@ -393,17 +399,17 @@ describe('OAuth sign-in: naming an organization is not membership', () => {
   it('refuses an unknown invite code, and lets a single-use invite admit only one person', async () => {
     const once = await org('once-corp')
     google('g-bad', 'bad.code@example.test')
-    const bad = await finish(await startFlow('org_slug=once-corp&invite_code=not-a-real-code'))
+    const bad = await finish(await startFlow('org_slug=once-corp', 'google', 'not-a-real-code'))
     expect(await User.countDocuments({ email: 'bad.code@example.test' })).toBe(0)
     expectRefused(bad, 'invite')
 
     const inv = await invite(once._id)
     google('g-first', 'first@example.test')
-    const first = await finish(await startFlow(`org_slug=once-corp&invite_code=${inv.code}`))
+    const first = await finish(await startFlow('org_slug=once-corp', 'google', inv.code))
     expect(first.headers.get('location')).toBe(`${FRONTEND}/auth/oauth-callback`)
 
     google('g-second', 'second@example.test')
-    const second = await finish(await startFlow(`org_slug=once-corp&invite_code=${inv.code}`))
+    const second = await finish(await startFlow('org_slug=once-corp', 'google', inv.code))
     expect(await User.countDocuments({ email: 'second@example.test' })).toBe(0)
     expectRefused(second, 'invite')
   })
@@ -480,7 +486,7 @@ describe('OAuth sign-in: an existing account is linked only on a verified email'
     const inv = await invite(pinned._id, { targetEmail: 'hire@pinned-unverified.test' })
     says.microsoft = { id: 'ms-pinned', mail: 'hire@pinned-unverified.test', displayName: 'Hi Re' }
 
-    const res = await finish(await startFlow(`org_slug=pinned-unverified-corp&invite_code=${inv.code}`, 'microsoft'))
+    const res = await finish(await startFlow('org_slug=pinned-unverified-corp', 'microsoft', inv.code))
 
     expect(await User.countDocuments({ email: 'hire@pinned-unverified.test' })).toBe(0)
     expectRefused(res, 'invite_email')
@@ -492,7 +498,7 @@ describe('OAuth sign-in: an existing account is linked only on a verified email'
     const inv = await invite(open._id)
     says.microsoft = { id: 'ms-contractor', mail: 'contractor@example.test', displayName: 'Con Tractor' }
 
-    const res = await finish(await startFlow(`org_slug=open-invite-corp&invite_code=${inv.code}`, 'microsoft'))
+    const res = await finish(await startFlow('org_slug=open-invite-corp', 'microsoft', inv.code))
 
     expect(res.headers.get('location')).toBe(`${FRONTEND}/auth/oauth-callback`)
     expect(await User.countDocuments({ email: 'contractor@example.test', orgId: open._id })).toBe(1)
@@ -628,14 +634,55 @@ describe('OAuth state: bound to the browser that started the flow', () => {
     expect(JSON.parse(Buffer.from(state, 'base64url').toString()).nonce).toBe(nonce)
   })
 
-  it('keeps an invite code out of the state that goes to the provider', async () => {
-    const res = await call('GET', '/api/oauth/google?org_slug=state-corp&invite_code=bearer-invite-123')
-    const state = new URL(res.headers.get('location') || '').searchParams.get('state') || ''
-    expect(Buffer.from(state, 'base64url').toString()).not.toContain('bearer-invite-123')
-    const set = res.headers.getSetCookie().find((c) => c.startsWith('oauth_invite=')) || ''
+  it('takes an invite from a JSON request only, and keeps it out of every address and the state', async () => {
+    const put = await call('POST', '/api/oauth/invite', { body: { code: 'bearer-invite-123' } })
+    expect(put.status).toBe(204)
+    const set = put.headers.getSetCookie().find((c) => c.startsWith('oauth_invite=')) || ''
     expect(set).toMatch(/^oauth_invite=bearer-invite-123;/)
     expect(set).toMatch(/HttpOnly/i)
+    expect(set).toMatch(/SameSite=Lax/i)
     expect(set).toMatch(/Path=\/api\/oauth\/callback(;|$)/i)
+
+    const res = await call('GET', '/api/oauth/google?org_slug=state-corp&invite=1')
+    const location = res.headers.get('location') || ''
+    expect(location).not.toContain('bearer-invite-123')
+    const state = new URL(location).searchParams.get('state') || ''
+    expect(Buffer.from(state, 'base64url').toString()).not.toContain('bearer-invite-123')
+    // `invite=1` leaves the cookie as it is, for the callback.
+    expect(res.headers.getSetCookie().some((c) => c.startsWith('oauth_invite='))).toBe(false)
+
+    // Any site can make a browser send a form, or a plain-text fetch without asking CORS: neither sets it.
+    for (const [type, body] of [
+      ['application/x-www-form-urlencoded', 'code=bearer-invite-123'],
+      ['text/plain', JSON.stringify({ code: 'bearer-invite-123' })],
+      ['multipart/form-data; boundary=x', '--x\r\nContent-Disposition: form-data; name="code"\r\n\r\nbearer-invite-123\r\n--x--\r\n'],
+    ]) {
+      const forged = await app.handle(
+        new Request('http://localhost/api/oauth/invite', { method: 'POST', headers: { 'content-type': type }, body }),
+      )
+      expect(forged.status).toBeGreaterThanOrEqual(400)
+      expect(forged.headers.getSetCookie().some((c) => c.startsWith('oauth_invite=bearer'))).toBe(false)
+    }
+  })
+
+  it('reads no invite from an address: a link carrying one joins nobody, and clears a leftover one', async () => {
+    const lured = await org('lured-corp')
+    const inv = await invite(lured._id)
+    const home = await org('home-corp')
+    await member('victim@home-corp.test', home._id)
+    google('g-victim', 'victim@home-corp.test')
+
+    // A link anyone could send: the code in its address is not read.
+    const start = await call('GET', `/api/oauth/google?org_slug=lured-corp&invite_code=${inv.code}`)
+    expect(start.status).toBe(302)
+    const cleared = start.headers.getSetCookie().find((c) => c.startsWith('oauth_invite=')) || ''
+    expect(cleared).toMatch(/^oauth_invite=;/)
+    const state = new URL(start.headers.get('location') || '').searchParams.get('state') || ''
+    const back = await finish({ provider: 'google', state, cookie: cookieFrom(start, 'oauth_state') })
+
+    expectRefused(back, 'no_access')
+    expect(await User.countDocuments({ orgId: lured._id, email: 'victim@home-corp.test' })).toBe(0)
+    expect((await Invite.findById(inv._id))?.useCount).toBe(0)
   })
 
   it('refuses a callback this browser did not start, and creates nothing', async () => {

@@ -64,7 +64,7 @@
                 size="large"
                 class="mb-2"
                 :disabled="noSeat"
-                :to="{ name: 'auth.register', query: { invite: code } }"
+                :to="{ name: 'auth.register' }"
               >
                 Register to Join
               </v-btn>
@@ -72,7 +72,7 @@
                 variant="outlined"
                 block
                 :disabled="noSeat"
-                :to="{ name: 'auth.login', query: { invite: code } }"
+                :to="{ name: 'auth.login' }"
               >
                 Login & Join
               </v-btn>
@@ -129,7 +129,7 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInviteStore } from '@/store/invite'
 import { useAppStore } from '@/store/app'
-import { inviteCodeOf } from '@/services/invite-link'
+import { forgetInvite, inviteCodeOf, rememberInvite } from '@/services/invite-link'
 
 const route = useRoute()
 const router = useRouter()
@@ -137,6 +137,7 @@ const inviteStore = useInviteStore()
 const appStore = useAppStore()
 
 // From the fragment (`/invite#<code>`): no server and no analytics sees it (`services/invite-link.ts`).
+// From here on it is kept in this tab's session storage, where the sign-in and sign-up pages find it.
 const code = computed(() => inviteCodeOf(route.hash))
 const loading = ref(true)
 const error = ref('')
@@ -159,12 +160,12 @@ function statusColor(status) {
 
 async function handleLogout() {
   await appStore.logout()
-  sessionStorage.setItem('ttt_invite_code', code.value)
-  router.push({ name: 'auth.register', query: { invite: code.value } })
+  rememberInvite(code.value)
+  router.push({ name: 'auth.register' })
 }
 
 function openTimesheet() {
-  sessionStorage.removeItem('ttt_invite_code')
+  forgetInvite()
   router.push({ name: 'timesheet' })
 }
 
@@ -195,7 +196,7 @@ onMounted(async () => {
     loading.value = false
     return
   }
-  sessionStorage.setItem('ttt_invite_code', code.value)
+  rememberInvite(code.value)
   try {
     await inviteStore.fetchInviteInfo(code.value)
   } catch {

@@ -356,10 +356,10 @@ describe("an invitation's role: checked when it is made, and again when someone 
   }
   const accept = async (code: string) => {
     const { person, token } = await joiner()
-    return { person, res: await call('POST', `/api/invite/${code}/accept`, { token }) }
+    return { person, res: await call('POST', '/api/invite/accept', { token, body: { code } }) }
   }
   const uses = async (invite: any) => (await Invite.findById(invite._id).lean())!.useCount
-  const landing = async (invite: any) => json(await call('GET', `/api/invite/${invite.code}`))
+  const landing = async (invite: any) => json(await call('POST', '/api/invite/lookup', { body: { code: invite.code } }))
 
   /** An admin, who then loses the authority to give `role` (or keeps it, for `kept`). */
   async function inviterWho(what: 'demoted' | 'switched off' | 'removed' | 'kept') {

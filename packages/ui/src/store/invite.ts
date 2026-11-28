@@ -45,7 +45,8 @@ export const useInviteStore = defineStore('invite', {
       this.loading = true
       this.error = null
       try {
-        const { data } = await httpClient.get(`/invite/${code}`)
+        // The code in the body, never the path (`services/invite-link.ts`).
+        const { data } = await httpClient.post('/invite/lookup', { code })
         this.inviteInfo = data
         return data
       } catch (err: any) {

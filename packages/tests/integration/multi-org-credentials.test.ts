@@ -195,7 +195,7 @@ describe('the token version: after a password change, older tokens are over', ()
     expect(await Org.exists({ slug: { $in: ['pia-old', 'pia-old-2'] } })).toBeNull()
 
     const invite = await makeInvite(jupiter, bossJupiter)
-    await refusal(await call('POST', `/api/invite/${invite.code}/accept`, { token: old }), 401, 'session_expired')
+    await refusal(await call('POST', '/api/invite/accept', { token: old, body: { code: invite.code } }), 401, 'session_expired')
     expect((await Invite.findById(invite._id).lean())!.useCount).toBe(0)
     expect(await User.exists({ identityId: pia._id, orgId: jupiter._id })).toBeNull()
 
@@ -261,7 +261,7 @@ describe('identity-only tokens expire', () => {
       ['POST', '/api/auth/switch', { orgId: String(mars._id) }],
       ['POST', '/api/auth/orgs', { name: 'Late', slug: 'zed-late' }],
       ['POST', '/api/auth/password', { currentPassword: 'zed-pass-1', newPassword: 'zed-new-1' }],
-      ['POST', `/api/invite/${invite.code}/accept`, undefined],
+      ['POST', '/api/invite/accept', { code: invite.code }],
     ] as const) {
       const res = await call(method, path, { token: expired, body })
       expect(res.status).toBe(401)
@@ -305,7 +305,7 @@ describe('joining or founding an org needs a sign-in of your own', () => {
     call('POST', path, { token: await tokenOf(name), body: { name: `${name} org`, slug } })
   const join = async (name: string, org = jupiter) => {
     const invite = await makeInvite(org, org === mars ? bossMars : bossJupiter)
-    const res = await call('POST', `/api/invite/${invite.code}/accept`, { token: await tokenOf(name) })
+    const res = await call('POST', '/api/invite/accept', { token: await tokenOf(name), body: { code: invite.code } })
     return { res, invite }
   }
 
@@ -376,6 +376,6 @@ describe('joining or founding an org needs a sign-in of your own', () => {
     const founded = await call('POST', '/api/auth/orgs', { token: fresh, body: { name: 'Ada org', slug: 'ada-org' } })
     expect(founded.status).toBe(200)
     const invite = await makeInvite(jupiter, bossJupiter)
-    expect((await call('POST', `/api/invite/${invite.code}/accept`, { token: fresh })).status).toBe(200)
+    expect((await call('POST', '/api/invite/accept', { token: fresh, body: { code: invite.code } })).status).toBe(200)
   })
 })

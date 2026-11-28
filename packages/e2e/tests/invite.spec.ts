@@ -118,12 +118,18 @@ test.describe('Invite System', () => {
       expect(link.pathname).toBe('/invite')
       expect(link.hash).toBe(`#${code}`)
 
+      // The page looks the code up in a request's body: no API address carries it.
+      const carried: string[] = []
+      page.on('request', (r) => {
+        if (r.url().includes(code) && r.resourceType() !== 'document') carried.push(r.url())
+      })
       for (const address of [`/invite#${code}`, `/invite/${code}`]) {
         await page.goto(address)
         await page.waitForURL((url) => url.pathname === '/invite' && url.hash === `#${code}`)
         await expect(page.getByText("You're Invited!")).toBeVisible({ timeout: 10000 })
         await expect(page.getByText('Invite Not Found', { exact: true })).toHaveCount(0)
       }
+      expect(carried).toEqual([])
       // Off the production host the analytics are neither loaded nor counted.
       await expect(page.locator('script[src*="purestat"]')).toHaveCount(0)
     })
@@ -166,9 +172,17 @@ test.describe('Invite System', () => {
       await page.waitForURL('**/auth/login', { timeout: 10000 }).catch(() =>
         page.waitForURL('**/landing', { timeout: 5000 }).catch(() => {}))
 
-      // Go to register with invite code
-      await page.goto(`/auth/register?invite=${inviteCode}`)
-      await page.waitForLoadState('networkidle')
+      // From the invitation to the sign-up form: the code is in no address on the way (the page
+      // keeps it in this tab's session storage), and no request carries it in its address.
+      const carried: string[] = []
+      page.on('request', (r) => {
+        if (r.url().includes(inviteCode!) && r.resourceType() !== 'document') carried.push(r.url())
+      })
+      await page.goto(`/invite#${inviteCode}`)
+      await page.getByRole('link', { name: 'Register to Join' }).click()
+      await page.waitForURL((url) => url.pathname === '/auth/register')
+      expect(new URL(page.url()).search).toBe('')
+      expect(page.url()).not.toContain(inviteCode!)
 
       // Should show "Joining" banner with org name
       await expect(page.getByText(/joining/i)).toBeVisible({ timeout: 10000 })
@@ -176,6 +190,13 @@ test.describe('Invite System', () => {
       // Organization Name and Organization Slug fields should NOT be visible
       await expect(page.getByLabel('Organization Name')).toBeHidden()
       await expect(page.getByLabel('Organization Slug')).toBeHidden()
+
+      // An older link with `?invite=` still works, and loses the code from its address.
+      await page.evaluate(() => sessionStorage.clear())
+      await page.goto(`/auth/register?invite=${inviteCode}`)
+      await page.waitForURL((url) => url.pathname === '/auth/register' && url.search === '')
+      await expect(page.getByText(/joining/i)).toBeVisible({ timeout: 10000 })
+      expect(carried).toEqual([])
     })
   })
 })

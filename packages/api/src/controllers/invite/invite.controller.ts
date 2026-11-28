@@ -14,12 +14,18 @@ import type { Person } from '../../types'
 /**
  * Invitations. Who may manage them, and which role an invitation may give, is
  * `policy/roles.ts`; a join with one takes a seat of the org's plan (`policy/seats.ts`).
+ *
+ * A code travels in a request's body, never in its path: a path is written to every access log on
+ * the way, and an invitation code is a bearer secret (it may never expire, and admit anyone). The
+ * web app keeps it out of page addresses too (`ui/src/services/invite-link.ts`).
  */
+const byCode = { body: t.Object({ code: t.String({ minLength: 1, maxLength: 200 }) }) }
+
 export const inviteController = new Elysia()
-  // Public: get invite info by code
-  .get(
-    '/invite/:code',
-    async ({ params: { code }, error }) => {
+  // Public: what an invitation is, by its code.
+  .post(
+    '/invite/lookup',
+    async ({ body: { code }, error }) => {
       const invite = await inviteDao.findByCode(code)
       if (!invite) return error(404, { message: 'Invite not found' })
 
@@ -48,18 +54,23 @@ export const inviteController = new Elysia()
         seatMessage: seats.message,
       }
     },
+    byCode,
   )
   // A signed-in person joins the invite's org: a new membership for the SAME person (no second
   // sign-in), and a session there. Someone not signed in registers or signs in first.
-  .post('/invite/:code/accept', async (ctx: any) => {
-    const { params: { code }, user, person } = ctx
-    if (!user && !person) throw new UnauthorizedError()
-    if (!person) throw new IdentityError('not_a_person')
-    const { member, org, identity } = await joinOrgByInvite(person as Person, code)
-    const session = await landInOrg(member, identity, org)
-    // The tab's refresh family carries on into the new org (see `AnswerMode`).
-    return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')
-  })
+  .post(
+    '/invite/accept',
+    async (ctx: any) => {
+      const { body: { code }, user, person } = ctx
+      if (!user && !person) throw new UnauthorizedError()
+      if (!person) throw new IdentityError('not_a_person')
+      const { member, org, identity } = await joinOrgByInvite(person as Person, code)
+      const session = await landInOrg(member, identity, org)
+      // The tab's refresh family carries on into the new org (see `AnswerMode`).
+      return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')
+    },
+    byCode,
+  )
   .get(
     '/org/:orgId/invite',
     async ({ params: { orgId }, user, query }) => {

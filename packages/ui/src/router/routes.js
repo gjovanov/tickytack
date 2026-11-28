@@ -1,3 +1,5 @@
+import { inviteFromQuery } from '@/services/invite-link'
+
 export const routes = [
   {
     path: '/landing',
@@ -59,12 +61,15 @@ export const routes = [
             name: 'auth.login',
             component: () => import('@/views/auth/LoginView.vue'),
             meta: { public: true },
+            // An older link's `?invite=<code>` goes to session storage, out of the address.
+            beforeEnter: inviteFromQuery,
           },
           {
             path: 'register',
             name: 'auth.register',
             component: () => import('@/views/auth/RegisterView.vue'),
             meta: { public: true },
+            beforeEnter: inviteFromQuery,
           },
           {
             path: 'oauth-callback',

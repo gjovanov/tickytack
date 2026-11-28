@@ -61,7 +61,7 @@ describe('accepting an invitation as a signed-in person', () => {
     const marsAdmin = await makeMember(await makePerson('boss@mars.test', 'boss-pass-1'), mars, { username: 'boss', role: 'admin' })
     const invite = await makeInvite(mars, marsAdmin, { assignRole: 'manager' })
 
-    const res = await call('POST', `/api/invite/${invite.code}/accept`, { token: await session(benVega, ben) })
+    const res = await call('POST', '/api/invite/accept', { token: await session(benVega, ben), body: { code: invite.code } })
     expect(res.status).toBe(200)
     const body = (await res.json()) as any
     expect(body.org.slug).toBe('mars')
@@ -87,7 +87,7 @@ describe('accepting an invitation as a signed-in person', () => {
 
   it('a second invitation to an org the person is in: 409, and the invite is not spent', async () => {
     const invite = await makeInvite(mars, annVega, { maxUses: 5 })
-    const res = await call('POST', `/api/invite/${invite.code}/accept`, { token: await session(benVega, ben) })
+    const res = await call('POST', '/api/invite/accept', { token: await session(benVega, ben), body: { code: invite.code } })
     expect(res.status).toBe(409)
     expect(((await res.json()) as any).code).toBe('already_member')
     expect((await Invite.findById(invite._id).lean())!.useCount).toBe(0)
@@ -95,7 +95,7 @@ describe('accepting an invitation as a signed-in person', () => {
 
   it('an invitation pinned to another address is refused', async () => {
     const invite = await makeInvite(mars, annVega, { targetEmail: 'someone-else@acct.test' })
-    const res = await call('POST', `/api/invite/${invite.code}/accept`, { token: await session(annVega, ann) })
+    const res = await call('POST', '/api/invite/accept', { token: await session(annVega, ann), body: { code: invite.code } })
     expect(res.status).toBe(403)
     expect(((await res.json()) as any).code).toBe('invite_for_other_email')
     expect(await User.exists({ identityId: ann._id, orgId: mars._id })).toBeNull()
@@ -103,10 +103,26 @@ describe('accepting an invitation as a signed-in person', () => {
 
   it('needs a person: no token is 401, a session without one is told to sign in again', async () => {
     const invite = await makeInvite(mars, annVega)
-    expect((await call('POST', `/api/invite/${invite.code}/accept`)).status).toBe(401)
-    const old = await call('POST', `/api/invite/${invite.code}/accept`, { token: await session(annVega) })
+    expect((await call('POST', '/api/invite/accept', { body: { code: invite.code } })).status).toBe(401)
+    const old = await call('POST', '/api/invite/accept', { token: await session(annVega), body: { code: invite.code } })
     expect(old.status).toBe(403)
     expect(((await old.json()) as any).code).toBe('not_a_person')
+  })
+
+  it('takes the code in a body only: no route reads one from its path any more', async () => {
+    const invite = await makeInvite(mars, annVega, { maxUses: 5 })
+    const looked = await call('POST', '/api/invite/lookup', { body: { code: invite.code } })
+    expect(looked.status).toBe(200)
+    expect(((await looked.json()) as any).orgSlug).toBe('mars')
+    expect((await call('POST', '/api/invite/lookup', { body: { code: 'no-such-code' } })).status).toBe(404)
+    expect((await call('POST', '/api/invite/lookup', { body: {} })).status).toBe(400)
+
+    // The old addresses, which put the code in every access log, answer nothing.
+    expect((await call('GET', `/api/invite/${invite.code}`)).status).toBe(404)
+    const joinByPath = await call('POST', `/api/invite/${invite.code}/accept`, { token: await session(catVega, cat) })
+    expect(joinByPath.status).toBe(404)
+    expect(await User.exists({ identityId: cat._id, orgId: mars._id, username: { $ne: 'cat' } })).toBeNull()
+    expect((await Invite.findById(invite._id).lean())!.useCount).toBe(0)
   })
 })
 

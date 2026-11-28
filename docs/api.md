@@ -335,15 +335,25 @@ See [Export Details](export.md) for column layout and formula documentation.
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/invite/:code` | public | Invitation info: `isValid`, and `seatAvailable` / `seatMessage` (whether the org has a free seat now) |
-| `POST` | `/invite/:code/accept` | signed-in person | Join the invitation's org (takes a seat) |
+| `POST` | `/invite/lookup` | public | Invitation info for `{ code }`: `isValid`, and `seatAvailable` / `seatMessage` (whether the org has a free seat now) |
+| `POST` | `/invite/accept` | signed-in person | Join the invitation's org, `{ code }` (takes a seat) |
 | `GET` | `/org/:orgId/invite` | admin | List invitations |
 | `POST` | `/org/:orgId/invite` | admin | Create one: `{ targetEmail?, maxUses?, assignRole?, expiresInHours? }` |
 | `DELETE` | `/org/:orgId/invite/:inviteId` | admin | Revoke one |
 
-An invitation link is `/invite#<code>`: the code rides in the fragment, so the page request
-carries none and website analytics never record it. Links of the older form, `/invite/<code>`,
-redirect to it.
+An invitation code is a bearer secret (it may never expire, and admit anyone), so it is in no
+address: request paths and query strings are written to access logs. The API takes it in a
+request's body, and `GET /invite/:code` and `POST /invite/:code/accept` are gone. An invitation
+link is `/invite#<code>`: the code rides in the fragment, so the page request carries none and
+website analytics never record it. Links of the older form, `/invite/<code>`, redirect to it.
+From there the web app keeps the code in the tab's session storage; a sign-up or sign-in page
+opened with an older `?invite=<code>` moves it there and drops it from the address.
+
+A sign-up through a provider with an invitation first sends the code to `POST /oauth/invite`
+(`{ code }`, JSON only: 415 otherwise), which keeps it in an httpOnly cookie for the callback,
+then starts the flow with `GET /oauth/:provider?mode=login&org_slug=<slug>&invite=1`. A code in
+that address (the former `invite_code`) is not read, and a flow without `invite=1` clears the
+cookie, so a link from another site cannot make a signed-in visitor join its org.
 
 ## Billing
 

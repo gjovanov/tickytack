@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import httpClient, { refreshSession } from '@/services/http-client'
 import { decodeClaims, session } from '@/services/session'
+import { forgetInvite } from '@/services/invite-link'
 import {
   getInitialLocale,
   saveLocale,
@@ -209,8 +210,8 @@ export const useAppStore = defineStore('app', {
     },
     /** Join an invitation's org as the signed-in person; this tab moves into it. */
     async acceptInvite(code: string) {
-      const { data } = await httpClient.post(`/invite/${encodeURIComponent(code)}/accept`)
-      sessionStorage.removeItem('ttt_invite_code')
+      const { data } = await httpClient.post('/invite/accept', { code })
+      forgetInvite()
       session().setSession(data.token)
       window.location.assign('/timesheet')
     },

@@ -133,28 +133,40 @@ test.describe('OAuth Registration', () => {
     expect(page.url()).toContain('mode=register')
   })
 
-  // With an invite, an OAuth button joins the invited org instead of creating a new one.
+  // With an invite, an OAuth button joins the invited org instead of creating a new one. The code
+  // goes to the server in request bodies, never in an address: an older link's `?invite=` is
+  // dropped from the page's address, and the flow says only `invite=1`.
   test('with an invite, the OAuth buttons join the invited org', async ({ page }) => {
-    await page.route('**/api/invite/join-code-123', (route) =>
-      route.fulfill({
+    const bodies: Record<string, unknown> = {}
+    await page.route('**/api/invite/lookup', (route) => {
+      bodies.lookup = route.request().postDataJSON()
+      return route.fulfill({
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ isValid: true, orgName: 'Acme Labs', orgSlug: 'acme-labs', status: 'active' }),
-      }),
-    )
+      })
+    })
+    await page.route('**/api/oauth/invite', (route) => {
+      bodies.oauth = route.request().postDataJSON()
+      return route.fulfill({ status: 204 })
+    })
     await page.route('**/api/oauth/google**', (route) =>
       route.fulfill({ status: 200, contentType: 'text/html', body: 'intercepted' }),
     )
 
     await page.goto('/auth/register?invite=join-code-123')
     await expect(page.getByText('Joining')).toBeVisible({ timeout: 5000 })
+    expect(new URL(page.url()).search).toBe('')
+    expect(bodies.lookup).toEqual({ code: 'join-code-123' })
     await page.getByRole('button', { name: 'Google' }).click()
     await page.waitForURL('**/api/oauth/google**', { timeout: 10000 })
 
+    expect(bodies.oauth).toEqual({ code: 'join-code-123' })
     const url = new URL(page.url())
     expect(url.searchParams.get('mode')).toBe('login')
     expect(url.searchParams.get('org_slug')).toBe('acme-labs')
-    expect(url.searchParams.get('invite_code')).toBe('join-code-123')
+    expect(url.searchParams.get('invite')).toBe('1')
+    expect(url.href).not.toContain('join-code-123')
   })
 
   // The pending sign-up lives server-side behind an httpOnly cookie; `oauth=1` is only a flag.

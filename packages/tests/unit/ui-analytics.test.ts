@@ -5,7 +5,14 @@
  */
 import { describe, expect, it } from 'bun:test'
 import { ANALYTICS_HOST, ANALYTICS_SCRIPT, startAnalytics } from '../../ui/src/services/analytics'
-import { inviteCodeOf, inviteRoute, inviteUrl } from '../../ui/src/services/invite-link'
+import {
+  forgetInvite,
+  inviteCodeOf,
+  inviteFromQuery,
+  inviteRoute,
+  inviteUrl,
+  pendingInvite,
+} from '../../ui/src/services/invite-link'
 
 /** Just enough of a document: the tags appended to <head>, found by their `src`. */
 function fakeDocument() {
@@ -61,5 +68,27 @@ describe('Invitation links', () => {
     expect(inviteCodeOf(new URL(inviteUrl(code, 'https://tickytack.app')).hash)).toBe(code)
     expect(inviteCodeOf('')).toBe('')
     expect(inviteCodeOf(undefined)).toBe('')
+  })
+
+  it('an older sign-up link: the code goes to session storage, and the page opens without it', () => {
+    const stored = new Map<string, string>()
+    const real = (globalThis as any).sessionStorage
+    ;(globalThis as any).sessionStorage = {
+      setItem: (k: string, v: string) => stored.set(k, v),
+      getItem: (k: string) => stored.get(k) ?? null,
+      removeItem: (k: string) => stored.delete(k),
+    }
+    try {
+      const next = inviteFromQuery({ name: 'auth.register', params: {}, query: { invite: ` ${code} `, ref: 'mail' }, hash: '' })
+      expect(next).toEqual({ name: 'auth.register', params: {}, query: { ref: 'mail' }, hash: '', replace: true })
+      expect(pendingInvite()).toBe(code)
+
+      // Nothing to move: the page opens as it is.
+      expect(inviteFromQuery({ name: 'auth.login', params: {}, query: { org: 'acme' } })).toBe(true)
+      forgetInvite()
+      expect(pendingInvite()).toBe('')
+    } finally {
+      ;(globalThis as any).sessionStorage = real
+    }
   })
 })

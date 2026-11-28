@@ -163,7 +163,7 @@ const WAYS: Way[] = [
       const there = await makeMember(person, home, { username: `acc${n}` })
       const token = await sign(sessionClaims(there, person._id))
       return async () =>
-        httpOutcome(await call('POST', `/api/invite/${ctx.invite.code}/accept`, { token }), memberWithEmail(ctx, person.email))
+        httpOutcome(await call('POST', '/api/invite/accept', { token, body: { code: ctx.invite.code } }), memberWithEmail(ctx, person.email))
     },
   },
   {
@@ -472,7 +472,7 @@ describe('what holds a seat', () => {
 describe('the refusal, where people see it', () => {
   it('the invitation page says whether the org has a seat, before anyone registers or signs in', async () => {
     const room = await freeOrg(FREE_SEATS - 1)
-    const roomy = await json(await call('GET', `/api/invite/${room.invite.code}`, { headers: fromSomewhere() }))
+    const roomy = await json(await call('POST', '/api/invite/lookup', { headers: fromSomewhere(), body: { code: room.invite.code } }))
     expect({ isValid: roomy.isValid, seatAvailable: roomy.seatAvailable, seatMessage: roomy.seatMessage }).toEqual({
       isValid: true,
       seatAvailable: true,
@@ -480,7 +480,7 @@ describe('the refusal, where people see it', () => {
     })
 
     const full = await freeOrg(FREE_SEATS)
-    const packed = await json(await call('GET', `/api/invite/${full.invite.code}`, { headers: fromSomewhere() }))
+    const packed = await json(await call('POST', '/api/invite/lookup', { headers: fromSomewhere(), body: { code: full.invite.code } }))
     expect({ isValid: packed.isValid, seatAvailable: packed.seatAvailable, seatMessage: packed.seatMessage }).toEqual({
       isValid: true,
       seatAvailable: false,
@@ -500,10 +500,12 @@ describe('the refusal, where people see it', () => {
     const ctx = await freeOrg(FREE_SEATS)
     says.google = { id: 'g-full', email: 'full@seats.test', name: 'Too Late', verified_email: true }
     const headers = fromSomewhere()
-    const start = await call('GET', `/api/oauth/google?invite_code=${ctx.invite.code}`, { headers })
+    const put = await call('POST', '/api/oauth/invite', { headers, body: { code: ctx.invite.code } })
+    expect(put.status).toBe(204)
+    const start = await call('GET', '/api/oauth/google?invite=1', { headers })
     expect(start.status).toBe(302)
     const state = new URL(start.headers.get('location') || '').searchParams.get('state') || ''
-    const cookie = [cookieFrom(start, 'oauth_state'), cookieFrom(start, 'oauth_invite')].filter(Boolean).join('; ')
+    const cookie = [cookieFrom(start, 'oauth_state'), cookieFrom(put, 'oauth_invite')].filter(Boolean).join('; ')
     const back = await call('GET', `/api/oauth/callback/google?code=c&state=${encodeURIComponent(state)}`, { cookie, headers })
 
     expect(back.headers.get('location')).toBe(`${FRONTEND}/auth/login?error=seat_limit`)

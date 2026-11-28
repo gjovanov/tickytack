@@ -53,6 +53,24 @@ function nonceMatches(a: unknown, b: unknown): boolean {
 const refuse = (reason: string) => Response.redirect(`${config.oauth.frontendUrl}/auth/login?error=${reason}`, 302)
 
 export const oauthController = new Elysia({ prefix: '/oauth' })
+  /**
+   * The invite a sign-up with a provider joins with, put in this browser just before the web app
+   * starts the flow with `invite=1`: an httpOnly cookie the callback reads, so the code is in no
+   * address. JSON only: no other site's form can send JSON, and a cross-site `fetch` with it is
+   * stopped by CORS before it is sent, so no other site can start a flow that joins its org.
+   */
+  .post(
+    '/invite',
+    ({ body: { code }, cookie, request, set }) => {
+      if (!(request.headers.get('content-type') ?? '').toLowerCase().startsWith('application/json')) {
+        set.status = 415
+        return { message: 'Send the invite as JSON.' }
+      }
+      cookie[INVITE_COOKIE].set({ value: code, ...stateCookieOptions })
+      set.status = 204
+    },
+    { body: t.Object({ code: t.String({ minLength: 1, maxLength: 200 }) }) },
+  )
   .get('/:provider', async ({ params: { provider }, query, cookie, set }) => {
     if (!VALID_PROVIDERS.includes(provider)) {
       set.status = 400
@@ -61,10 +79,12 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
 
     // `org_slug` is optional: without it the sign-in names a person, who lands in one of their
     // orgs. `prefer` is the org this browser was last in, a landing hint among their own orgs.
+    // `invite=1`: the flow joins with the invite `POST /oauth/invite` has just put in this browser.
+    // A code in this address is never read: an address is logged, and any site can link to one.
     const str = (v: unknown) => (typeof v === 'string' && v ? v : undefined)
     const orgSlug = str((query as any).org_slug)
     const mode = str((query as any).mode) || 'login'
-    const inviteCode = str((query as any).invite_code)
+    const withInvite = str((query as any).invite) === '1'
     const prefer = str((query as any).prefer)
 
     try {
@@ -73,8 +93,8 @@ export const oauthController = new Elysia({ prefix: '/oauth' })
       const nonce = randomBytes(32).toString('base64url')
       const authUrl = buildAuthUrl(provider, orgSlug, mode, nonce, mode === 'login' && !orgSlug ? prefer : undefined)
       cookie[STATE_COOKIE].set({ value: nonce, ...stateCookieOptions })
-      if (inviteCode) cookie[INVITE_COOKIE].set({ value: String(inviteCode), ...stateCookieOptions })
-      else cookie[INVITE_COOKIE].set(clearedCookie(stateCookieOptions))
+      // A flow without an invite must not pick up one left from an earlier flow.
+      if (!withInvite) cookie[INVITE_COOKIE].set(clearedCookie(stateCookieOptions))
       return Response.redirect(authUrl, 302)
     } catch (err: any) {
       set.status = 400
