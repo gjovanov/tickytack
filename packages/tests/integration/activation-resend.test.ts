@@ -9,6 +9,7 @@ import { describe, it, expect, beforeAll, afterAll, mock } from 'bun:test'
 import { Identity, Org, User } from 'db/src/models'
 import { config } from 'config/src'
 import * as realEmail from 'services/src/biz/email.service'
+import { lifetimeInWords } from 'services/src/biz/lifetime'
 import { caller, makeInvite, makeMember, makeOrg, makePerson, sessionClaims, sign, startDb, stopDb } from './support/multi-org'
 
 const sent: { to: string; html: string }[] = []
@@ -107,7 +108,7 @@ describe('Sending the activation link again', () => {
     const res = await resend(founder.email)
     expect(res.status).toBe(202)
     expect(await res.json()).toEqual({
-      message: `If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in ${config.email.activationTokenTtlMinutes} minutes.`,
+      message: `If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in ${lifetimeInWords(config.email.activationTokenTtlMinutes)}.`,
       minutes: config.email.activationTokenTtlMinutes,
     })
     const [second] = await linksTo(founder.email, mark)

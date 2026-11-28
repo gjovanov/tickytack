@@ -72,8 +72,9 @@ test.describe('A new activation link', () => {
     await page.getByLabel('Email').fill(email)
     await page.getByRole('button', { name: 'Send link' }).click()
 
-    // The real API: a 202, and how long a new link lasts.
-    await expect(page.getByTestId('activation-sent')).toContainText(/new activation link\. It expires in \d+ minutes\./)
+    // The real API: a 202, and how long a new link lasts, in words: "24 hours", never "1440 minutes".
+    await expect(page.getByTestId('activation-sent')).toContainText(/new activation link\. It expires in \d+ (minute|hour|day)s?\./)
+    await expect(page.getByTestId('activation-sent')).not.toContainText(/\d{3,} minutes/)
     expect(asked).toHaveLength(1)
     expect(asked[0].body).toEqual({ email })
     expect(asked[0].url).not.toContain('nobody')

@@ -27,6 +27,7 @@ The app runs on port 3001 in production mode, serving both the API and the built
 | `JWT_SECRET` | `default_secret_change_me` | JWT signing secret |
 | `HOST` | `localhost` | API server hostname |
 | `PORT` | `3001` | API server port |
+| `ACTIVATION_TOKEN_TTL_MINUTES` | `1440` | How long an emailed activation link lasts (24 hours); a sign-up holds its seat as long |
 
 ### Environment Files
 

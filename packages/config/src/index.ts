@@ -45,7 +45,8 @@ export const config = {
     sendgridApiKey: process.env.SENDGRID_API_KEY || '',
     fromEmail: process.env.FROM_EMAIL || 'noreply@tickytack.app',
     appUrl: process.env.APP_URL || 'http://localhost:3000',
-    activationTokenTtlMinutes: Number(process.env.ACTIVATION_TOKEN_TTL_MINUTES) || 5,
+    // How long an activation link lasts (and a sign-up holds its seat, `policy/seats.ts`): 24 hours.
+    activationTokenTtlMinutes: Number(process.env.ACTIVATION_TOKEN_TTL_MINUTES) || 1440,
   },
   jira: {
     tokenEncryptionKey: process.env.JIRA_TOKEN_ENCRYPTION_KEY || 'default_jira_key_change_me_32ch!',

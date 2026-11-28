@@ -28,7 +28,7 @@ export default {
     intro: 'Geben Sie die E-Mail-Adresse ein, mit der Sie sich registriert haben. Wir senden einen neuen Link, mit dem Sie Ihr Konto aktivieren.',
     email: 'E-Mail',
     submit: 'Link senden',
-    sent: 'Falls zu dieser Adresse eine Registrierung auf die Aktivierung wartet, haben wir einen neuen Aktivierungslink gesendet. Er ist {minutes} Minuten gültig.',
+    sent: 'Falls zu dieser Adresse eine Registrierung auf die Aktivierung wartet, haben wir einen neuen Aktivierungslink gesendet. Er ist {lifetime} gültig.',
     ask: 'Keine E-Mail erhalten oder Link abgelaufen? Neuen Aktivierungslink senden',
     newLink: 'Neuen Link senden',
   },

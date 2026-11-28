@@ -60,4 +60,10 @@ export default {
     manager: 'Manager',
     member: 'Mitglied',
   },
+  // Wie lange ein Link gilt (`services/lifetime.ts`): „24 Stunden“.
+  lifetime: {
+    minutes: '{n} Minute | {n} Minuten',
+    hours: '{n} Stunde | {n} Stunden',
+    days: '{n} Tag | {n} Tage',
+  },
 }

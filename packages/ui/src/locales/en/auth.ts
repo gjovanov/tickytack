@@ -28,7 +28,7 @@ export default {
     intro: 'Enter the email address you registered with, and we send it a new link to activate your account.',
     email: 'Email',
     submit: 'Send link',
-    sent: 'If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in {minutes} minutes.',
+    sent: 'If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in {lifetime}.',
     ask: 'No email, or the link ran out? Send a new activation link',
     newLink: 'Send a new link',
   },

@@ -6,7 +6,7 @@
           <v-card-title class="text-center text-h5">{{ $t('auth.activation.title') }}</v-card-title>
           <v-card-text>
             <v-alert v-if="minutes" type="success" variant="tonal" density="compact" data-testid="activation-sent">
-              {{ $t('auth.activation.sent', { minutes }) }}
+              {{ $t('auth.activation.sent', { lifetime }) }}
             </v-alert>
             <v-form v-else ref="formRef" @submit.prevent="submit">
               <div class="text-body-2 mb-4">{{ $t('auth.activation.intro') }}</div>
@@ -45,11 +45,12 @@
  * page says the same thing for every address, as the server does: it never tells whether an
  * address signed up.
  */
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/store/app'
 import { useValidation } from '@/composables/useValidation'
 import { rateLimitedWait } from '@/services/rate-limited'
+import { lifetimeParts } from '@/services/lifetime'
 
 const { t } = useI18n()
 const { rules } = useValidation()
@@ -58,8 +59,12 @@ const appStore = useAppStore()
 const formRef = ref(null)
 const email = ref('')
 const sending = ref(false)
-// How long the new link lasts, once the request is answered.
+// How long the new link lasts, once the request is answered: "24 hours".
 const minutes = ref(0)
+const lifetime = computed(() => {
+  const { count, unit } = lifetimeParts(minutes.value)
+  return t(`common.lifetime.${unit}`, count)
+})
 const error = ref('')
 
 async function submit() {

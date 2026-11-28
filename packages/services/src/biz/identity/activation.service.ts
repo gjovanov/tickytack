@@ -3,6 +3,7 @@ import { User, type IUser } from 'db/src/models'
 import { codeDao } from '../../dao'
 import logger from '../../logger/logger'
 import { sendEmail } from '../email.service'
+import { lifetimeInWords } from '../lifetime'
 import { escapeHtml, LINK_REMOVED } from '../mailer'
 import { activationPendingUntil, keepSeat, SeatLimitError } from '../policy/seats'
 import { ANY_CASE, normalizeEmail } from './email'
@@ -31,7 +32,7 @@ import { ANY_CASE, normalizeEmail } from './email'
 export function activationResendAnswer(): { message: string; minutes: number } {
   const minutes = config.email.activationTokenTtlMinutes
   return {
-    message: `If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in ${minutes} minutes.`,
+    message: `If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in ${lifetimeInWords(minutes)}.`,
     minutes,
   }
 }
@@ -47,7 +48,7 @@ export async function sendActivationEmail(user: Pick<IUser, '_id' | 'email' | 'f
   const activationUrl = `${config.email.appUrl}/auth/activate#userId=${user._id}&token=${token}`
   const render = (link: string | null) => `<div style="font-family: sans-serif; max-width: 600px; margin: 0 auto;">
 <h2>Welcome to TickyTack, ${escapeHtml(user.firstName ?? '')}!</h2>
-<p>Please activate your account by clicking the button below. This link expires in ${config.email.activationTokenTtlMinutes} minutes.</p>
+<p>Please activate your account by clicking the button below. This link expires in ${lifetimeInWords(config.email.activationTokenTtlMinutes)}.</p>
 <p style="margin: 32px 0;">
   <a href="${link ?? '#'}" style="background:#4f46e5;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:bold;">
     Activate Account
