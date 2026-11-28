@@ -172,12 +172,16 @@ end with its period does not count).
 `POST /facebook/data-deletion` is Facebook's callback (a `signed_request`, HMAC-SHA256 with the
 app secret; 400 otherwise). It erases the person behind the Facebook account, as the Data
 Deletion page promises: the identity with its links, refresh sessions and password links, every
-membership in every org with its JIRA settings, their time entries, and the emails sent to them.
-Projects and tickets stay with the org. Where the person was an org's last active admin, its
-longest-standing active manager becomes admin, else its longest-standing active member; an org
-nobody active is left in is deleted as above. One Stripe still bills is left without an active
-member, and logged as an error for the operator. It answers `{ url, confirmation_code }`; the
-status is at `GET /facebook/data-deletion/status/:code`.
+membership in every org with its JIRA settings, their time entries, the emails sent to them and
+the invitations addressed to them. Projects and tickets stay with the org. Where the person was an
+org's last active admin, its longest-standing active manager becomes admin, else its
+longest-standing active member; an org nobody active is left in is deleted as above. One Stripe
+still bills is left without an active member, and logged as an error for the operator. It answers
+`{ url, confirmation_code }`; the status is at `GET /facebook/data-deletion/status/:code`.
+
+A request by email to privacy@ gets the same erasure from the operator's script
+(`scripts/erase-person.ts`, see [deployment](deployment.md#erasing-a-person-on-request)). Its
+confirmation code is looked up at the same status route; the record holds no address.
 
 ## Users
 

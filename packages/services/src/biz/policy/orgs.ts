@@ -55,29 +55,11 @@ export async function deleteOrgAndContents(
   if (!org) return null
   if (stillBilled(org)) throw new PolicyError('subscription_active', SUBSCRIPTION_ACTIVE)
 
-  // Exactly the memberships found are deleted and forgotten; one made after the find is the next pass's.
-  const dropMembers = async () => {
-    const ids = (await User.find({ orgId: org._id }, { _id: 1 }).lean().exec()).map((m) => m._id)
-    if (!ids.length) return 0
-    const deleted = (await User.deleteMany({ _id: { $in: ids } }).exec()).deletedCount ?? 0
-    for (const id of ids) await opts.forget?.(String(id))
-    await Code.deleteMany({ userId: { $in: ids } }).exec()
-    return deleted
-  }
-  const sweep = async () => {
-    const [timeEntries, tickets, projects, invites] = await Promise.all([
-      TimeEntry.deleteMany({ orgId: org._id }).exec(),
-      Ticket.deleteMany({ orgId: org._id }).exec(),
-      Project.deleteMany({ orgId: org._id }).exec(),
-      Invite.deleteMany({ orgId: org._id }).exec(),
-    ])
-    return [timeEntries, tickets, projects, invites].map((r) => r.deletedCount ?? 0)
-  }
-  const memberships = await dropMembers()
-  const first = await sweep()
+  const memberships = await dropMembers(org._id, opts.forget)
+  const first = await sweepContents(org._id)
   await Org.deleteOne({ _id: org._id }).exec()
-  const lateMembers = await dropMembers()
-  const late = await sweep()
+  const lateMembers = await dropMembers(org._id, opts.forget)
+  const late = await sweepContents(org._id)
   // After the org: a tab that moved into it mid-delete set this too.
   await Identity.updateMany({ lastOrgId: org._id }, { $unset: { lastOrgId: 1 } }).exec()
 
@@ -87,6 +69,59 @@ export async function deleteOrgAndContents(
     logger.warn(`Attachments of deleted org ${org._id} left on disk: ${err?.message ?? err}`),
   )
 
-  const [timeEntries, tickets, projects, invites] = first.map((n, i) => n + late[i])
-  return { memberships: memberships + lateMembers, timeEntries, projects, tickets, invites }
+  return {
+    memberships: memberships + lateMembers,
+    timeEntries: first.timeEntries + late.timeEntries,
+    projects: first.projects + late.projects,
+    tickets: first.tickets + late.tickets,
+    invites: first.invites + late.invites,
+  }
+}
+
+/**
+ * What is left under the id of an org that no longer exists, swept: for a delete made outside the
+ * API, once its session cache has let go (`erasure.service.ts`, `sweepAfterErasure`), since a
+ * request on a session it still held could have written meanwhile. `null`, and nothing goes,
+ * while an org with that id exists.
+ */
+export async function sweepDeletedOrg(
+  orgId: unknown,
+  opts: { forget?: (userId: string) => void | Promise<void> } = {},
+): Promise<DeletedOrg | null> {
+  if (await Org.exists({ _id: orgId }).exec()) return null
+  const memberships = await dropMembers(orgId, opts.forget)
+  return { memberships, ...(await sweepContents(orgId)) }
+}
+
+/** What deleting the org would delete: the counts `deleteOrgAndContents` reports, nothing written. */
+export async function countOrgContents(orgId: unknown): Promise<DeletedOrg> {
+  const [memberships, timeEntries, projects, tickets, invites] = await Promise.all([
+    User.countDocuments({ orgId }).exec(),
+    TimeEntry.countDocuments({ orgId }).exec(),
+    Project.countDocuments({ orgId }).exec(),
+    Ticket.countDocuments({ orgId }).exec(),
+    Invite.countDocuments({ orgId }).exec(),
+  ])
+  return { memberships, timeEntries, projects, tickets, invites }
+}
+
+/** Exactly the memberships found are deleted and forgotten; one made after the find is the next pass's. */
+async function dropMembers(orgId: unknown, forget?: (userId: string) => void | Promise<void>): Promise<number> {
+  const ids = (await User.find({ orgId }, { _id: 1 }).lean().exec()).map((m) => m._id)
+  if (!ids.length) return 0
+  const deleted = (await User.deleteMany({ _id: { $in: ids } }).exec()).deletedCount ?? 0
+  for (const id of ids) await forget?.(String(id))
+  await Code.deleteMany({ userId: { $in: ids } }).exec()
+  return deleted
+}
+
+async function sweepContents(orgId: unknown): Promise<Omit<DeletedOrg, 'memberships'>> {
+  const [timeEntries, tickets, projects, invites] = await Promise.all([
+    TimeEntry.deleteMany({ orgId }).exec(),
+    Ticket.deleteMany({ orgId }).exec(),
+    Project.deleteMany({ orgId }).exec(),
+    Invite.deleteMany({ orgId }).exec(),
+  ])
+  const n = (r: { deletedCount?: number }) => r.deletedCount ?? 0
+  return { timeEntries: n(timeEntries), projects: n(projects), tickets: n(tickets), invites: n(invites) }
 }

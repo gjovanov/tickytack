@@ -54,6 +54,8 @@ memory and the right `MONGODB_URI`:
 image) and are dry runs unless given `--execute`. Back up first, from the host:
 `kubectl -n tickytack exec mongodb-0 -- sh -c 'mongodump --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db tickytack --archive --gzip' > ~/backups/tickytack/<name>.archive.gz`
 (mongodump is small; it ran fine there). Backups live on mars in `~/backups/tickytack/`.
+A person's request to erase their data (privacy@) is `scripts/erase-person.ts`, run the same way:
+see docs/deployment.md, "Erasing a person on request".
 
 ### Deployment Workflow
 

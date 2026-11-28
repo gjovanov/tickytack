@@ -67,10 +67,17 @@ export interface SessionValidator {
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i
 
+/**
+ * How long a good answer is kept: the longest a change made behind the API's back takes to reach
+ * every route. A script that ends sessions waits this long before it sweeps again
+ * (`scripts/erase-person.ts`).
+ */
+export const SESSION_VALIDITY_TTL_MS = 30_000
+
 export function createSessionValidator(
   opts: { ttlMs?: number; maxEntries?: number; now?: () => number } = {},
 ): SessionValidator {
-  const ttlMs = opts.ttlMs ?? 30_000
+  const ttlMs = opts.ttlMs ?? SESSION_VALIDITY_TTL_MS
   const maxEntries = opts.maxEntries ?? 10_000
   const now = opts.now ?? Date.now
   const cache = new Map<string, Entry>()

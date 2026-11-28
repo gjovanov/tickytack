@@ -121,3 +121,31 @@ bun run packages/api/src/index.ts
 ```
 
 The Elysia server uses `@elysiajs/static` to serve the built Vue SPA alongside the API on port 3001.
+
+## Erasing a person on request
+
+The Data Deletion page tells people to email privacy@ from the address they sign in with; the
+erasure is due within 30 days. Act only on a request that came from that address (or is otherwise
+proven to be the person's). Facebook's own deletion requests need nothing: its callback erases at
+once (`POST /facebook/data-deletion`).
+
+`scripts/erase-person.ts` runs the same erasure (`packages/services/src/biz/identity/erasure.service.ts`).
+In production, run it in the app pod, never in `mongodb-0`, and back up first:
+
+```bash
+# What would go: the account, each membership with what happens to its org, sessions, emails.
+kubectl -n tickytack exec deploy/tickytack -- sh -c 'cd /app && bun run scripts/erase-person.ts someone@example.com'
+# Erase. Takes about 35 s: it waits for the API's 30 s session cache, then sweeps again.
+kubectl -n tickytack exec deploy/tickytack -- sh -c 'cd /app && bun run scripts/erase-person.ts someone@example.com --execute'
+```
+
+Addresses are masked in the output (`--show-emails` shows them). Where the person was an org's
+last active admin, its longest-standing active manager (else member) becomes admin; an org with
+nobody active left is deleted with everything in it. One Stripe still bills cannot be deleted, so
+`--execute` refuses until its subscription is cancelled in Stripe (`--leave-billed` erases the
+person anyway and leaves that org without an active member). A membership of *another* account
+that carries the address is listed and kept: ask whether that account is theirs too.
+
+The run ends with a confirmation code. Reply to the person with it and the status page,
+`https://tickytack.app/deletion-status?id=<code>`. The record holds no address. The backups in
+`~/backups/tickytack/` on mars still hold the person's data until they are deleted.

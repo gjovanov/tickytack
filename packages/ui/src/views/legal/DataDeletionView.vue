@@ -17,7 +17,8 @@
             account and your other organizations stay. To delete your account and all associated data in
             every organization, email us at
             <a href="mailto:privacy@tickytack.app" class="text-primary">privacy@tickytack.app</a>
-            with the subject line "Data Deletion Request" and we will process your request.
+            from the address you sign in with, with the subject line "Data Deletion Request". We delete
+            your data within 30 days and reply with a confirmation code.
           </p>
         </section>
 
@@ -50,6 +51,7 @@
             <li class="mb-1">Your OAuth tokens and provider connections</li>
             <li class="mb-1">Your time entries and tracked hours, in every organization you belong to</li>
             <li class="mb-1">Your JIRA integration settings</li>
+            <li class="mb-1">The emails we sent you, and invitations addressed to you</li>
           </ul>
           <p class="text-body-1 legal-muted mt-3">
             Organization-level data such as projects and tickets are retained for other team members. Where
