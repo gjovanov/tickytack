@@ -29,6 +29,7 @@
 import { ref, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/store/app'
+import { inviteRoute } from '@/services/invite-link'
 
 const router = useRouter()
 const route = useRoute()
@@ -44,7 +45,7 @@ onMounted(async () => {
     const answer = await appStore.redeemOAuth()
     const pendingInvite = sessionStorage.getItem('ttt_invite_code')
     if (pendingInvite) {
-      router.push({ name: 'invite', params: { code: pendingInvite } })
+      router.push(inviteRoute(pendingInvite))
     } else if (answer.needsOrgChoice) {
       router.push({ name: 'orgs' })
     } else {

@@ -120,6 +120,7 @@
 <script setup>
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useInviteStore } from '@/store/invite'
+import { inviteUrl } from '@/services/invite-link'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { useValidation } from '@/composables/useValidation'
 import { usePermissions } from '@/composables/usePermissions'
@@ -157,7 +158,7 @@ function statusColor(status) {
 }
 
 function copyLink(code) {
-  const url = `${window.location.origin}/invite/${code}`
+  const url = inviteUrl(code)
   navigator.clipboard.writeText(url)
   showSuccess('Invite link copied to clipboard')
 }

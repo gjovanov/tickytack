@@ -99,6 +99,34 @@ test.describe('Invite System', () => {
       // Code should be visible
       await expect(page.locator('.v-data-table tbody tr').first().locator('code')).toBeVisible()
     })
+
+    // The code rides in the fragment, which no server receives and analytics never records; a link
+    // of the older form still opens, redirected to it as the app starts (services/invite-link.ts).
+    test('an invite link carries its code in the fragment, and the older form still opens', async ({ page, context }) => {
+      await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+      await page.goto('/admin/invites')
+      await page.waitForLoadState('networkidle')
+      await page.getByRole('button', { name: /create invite/i }).click()
+      const dialog = page.locator('.v-dialog')
+      await dialog.getByRole('button', { name: /^create$/i }).click()
+      await expect(dialog).toBeHidden({ timeout: 5000 })
+
+      const row = page.locator('.v-data-table tbody tr').first()
+      const code = (await row.locator('code').textContent())!.trim()
+      await row.locator('.mdi-content-copy').click()
+      const link = new URL(await page.evaluate(() => navigator.clipboard.readText()))
+      expect(link.pathname).toBe('/invite')
+      expect(link.hash).toBe(`#${code}`)
+
+      for (const address of [`/invite#${code}`, `/invite/${code}`]) {
+        await page.goto(address)
+        await page.waitForURL((url) => url.pathname === '/invite' && url.hash === `#${code}`)
+        await expect(page.getByText("You're Invited!")).toBeVisible({ timeout: 10000 })
+        await expect(page.getByText('Invite Not Found', { exact: true })).toHaveCount(0)
+      }
+      // Off the production host the analytics are neither loaded nor counted.
+      await expect(page.locator('script[src*="purestat"]')).toHaveCount(0)
+    })
   })
 
   test.describe('Register with Invite', () => {

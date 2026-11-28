@@ -38,8 +38,14 @@ export const routes = [
         name: 'home',
         redirect: '/timesheet',
       },
+      // An invitation: `/invite#<code>`, its code in the fragment (`services/invite-link.ts`).
+      // The older `/invite/<code>` redirects here as the app starts, before analytics does.
       {
         path: 'invite/:code',
+        redirect: (to) => ({ name: 'invite', hash: `#${to.params.code}` }),
+      },
+      {
+        path: 'invite',
         name: 'invite',
         component: () => import('@/views/invite/InviteLandingView.vue'),
         meta: { public: true },

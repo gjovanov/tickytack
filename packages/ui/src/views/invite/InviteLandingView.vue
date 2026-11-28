@@ -129,13 +129,15 @@ import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useInviteStore } from '@/store/invite'
 import { useAppStore } from '@/store/app'
+import { inviteCodeOf } from '@/services/invite-link'
 
 const route = useRoute()
 const router = useRouter()
 const inviteStore = useInviteStore()
 const appStore = useAppStore()
 
-const code = computed(() => route.params.code)
+// From the fragment (`/invite#<code>`): no server and no analytics sees it (`services/invite-link.ts`).
+const code = computed(() => inviteCodeOf(route.hash))
 const loading = ref(true)
 const error = ref('')
 const inviteInfo = computed(() => inviteStore.inviteInfo)
@@ -188,6 +190,11 @@ function openPasswordDialog() {
 }
 
 onMounted(async () => {
+  if (!code.value) {
+    error.value = 'Invite not found'
+    loading.value = false
+    return
+  }
   sessionStorage.setItem('ttt_invite_code', code.value)
   try {
     await inviteStore.fetchInviteInfo(code.value)

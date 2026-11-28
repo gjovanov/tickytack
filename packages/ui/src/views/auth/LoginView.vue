@@ -127,6 +127,7 @@
 import { ref, nextTick, onMounted } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
 import { useAppStore } from '@/store/app'
+import { inviteRoute } from '@/services/invite-link'
 import { session } from '@/services/session'
 import { useI18n } from 'vue-i18n'
 import { useValidation } from '@/composables/useValidation'
@@ -243,7 +244,7 @@ async function handleLogin() {
     const answer = await appStore.login(form.value.username, form.value.password, orgSlug())
     const pendingInvite = sessionStorage.getItem('ttt_invite_code')
     if (pendingInvite) {
-      router.push({ name: 'invite', params: { code: pendingInvite } })
+      router.push(inviteRoute(pendingInvite))
     } else if (answer.needsOrgChoice) {
       router.push({ name: 'orgs' })
     } else {

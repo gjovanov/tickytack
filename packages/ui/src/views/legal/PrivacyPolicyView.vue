@@ -56,9 +56,27 @@
           </p>
 
           <h3 class="text-h6 font-weight-bold mb-2">2.5 Usage and Log Data</h3>
-          <p class="text-body-1 legal-muted">
+          <p class="text-body-1 legal-muted mb-3">
             We may collect standard server logs including IP addresses, browser type, referring pages,
             and timestamps. This data is used for security monitoring, debugging, and improving the service.
+          </p>
+
+          <h3 class="text-h6 font-weight-bold mb-2">2.6 Website Analytics</h3>
+          <p class="text-body-1 legal-muted">
+            To see how the website is used, tickytack.app counts page views with PureStat
+            (<a href="https://purestat.ai" class="text-primary">purestat.ai</a>), a web analytics service
+            that sets no cookies and stores nothing in your browser. For each page you open, your browser
+            sends PureStat the page's address, the address of the page that linked to it, and the width of
+            the browser window; when you leave a page, it sends how long you stayed. PureStat keeps a
+            page's path and its campaign tags (<code>utm_</code> parameters) but not the rest of its query
+            string or its fragment, so the codes in invitation, password and activation links are never
+            recorded; of the linking page it keeps the address without its query string. From your IP
+            address and your browser's identification it derives an approximate location (country, region
+            and city), your browser, operating system and device type, and a visitor identifier: a keyed
+            hash that changes every day and whose key is deleted after 48 hours, after which it can no
+            longer be traced back to you. Your IP address itself is not stored. These records are kept for
+            two years and used only to understand how the website is used: never for advertising, and
+            never combined with your account data.
           </p>
         </section>
 
@@ -71,8 +89,8 @@
             that page scripts cannot read: one keeps you signed in while you use TickyTack (it lapses
             after 30 days without use and after 90 days at most, and signing out deletes it), and
             short-lived ones secure a sign-in through Google, Facebook, GitHub, LinkedIn or Microsoft.
-            We do not use third-party tracking cookies. No advertising cookies or analytics trackers
-            are embedded in the application.
+            We use no advertising or tracking cookies, and the website analytics described in section
+            2.6 set no cookies and store nothing in your browser.
           </p>
         </section>
 
@@ -96,7 +114,7 @@
             following circumstances:
           </p>
           <ul class="text-body-1 legal-muted ml-6">
-            <li class="mb-1"><strong>Service providers:</strong> Stripe for payment processing, and infrastructure providers for hosting</li>
+            <li class="mb-1"><strong>Service providers:</strong> Stripe for payment processing, PureStat for website analytics (section 2.6), and infrastructure providers for hosting</li>
             <li class="mb-1"><strong>Legal requirements:</strong> When required by law, subpoena, or government request</li>
             <li class="mb-1"><strong>Safety:</strong> To protect the rights, safety, or property of TickyTack, our users, or the public</li>
             <li class="mb-1"><strong>Business transfers:</strong> In connection with a merger, acquisition, or sale of assets</li>
@@ -109,7 +127,8 @@
             We retain your account data and associated content for as long as your account is active.
             If you delete your account, we will remove your personal data within 30 days, except where
             retention is required by law or for legitimate business purposes (e.g., billing records).
-            Aggregated, anonymized data may be retained indefinitely for analytical purposes.
+            Website analytics records (section 2.6) are deleted after two years. Aggregated, anonymized
+            data may be retained indefinitely for analytical purposes.
           </p>
         </section>
 

@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { routes } from './routes'
 import { session } from '@/services/session'
+import { inviteRoute } from '@/services/invite-link'
 
 const router = createRouter({
   history: createWebHistory(),
@@ -29,7 +30,7 @@ router.beforeEach((to) => {
     const pendingInvite = sessionStorage.getItem('pending_invite_code')
     if (pendingInvite) {
       sessionStorage.removeItem('pending_invite_code')
-      return { name: 'invite', params: { code: pendingInvite } }
+      return inviteRoute(pendingInvite)
     }
     return personOnly ? { name: 'orgs' } : { name: 'home' }
   }
