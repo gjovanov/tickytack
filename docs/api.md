@@ -50,6 +50,7 @@ by-id lookup carries the route's org in its query.
 | 403 | `outranked` | the caller does not outrank the member |
 | 403 | `self_change` | their own role, switch or membership |
 | 409 | `last_admin` | the org would be left without an active admin |
+| 409 | `subscription_active` | Stripe still bills the org being deleted |
 
 A record out of the caller's reach is **404**, as if it did not exist; a listing of someone else's
 entries is empty. A role refusal is never 401: the web app refreshes, or signs the tab out, only
@@ -156,7 +157,27 @@ Answers `{ user, org, token, expiresIn }` (or the org picker) and sets the `ttt_
 | `GET` | `/org` | any | List user's organizations |
 | `GET` | `/org/:orgId` | any | Get organization details |
 | `PUT` | `/org/:orgId` | admin (403 otherwise) | Update organization |
-| `DELETE` | `/org/:orgId` | admin (403 otherwise) | Delete organization |
+| `DELETE` | `/org/:orgId` | admin (403 otherwise) | Delete the organization and everything in it |
+
+`DELETE /org/:orgId` deletes the memberships first, so every session in the org ends at its next
+request, the caller's included (the web app moves the tab to the org picker). Then the time
+entries, projects, tickets with their imported attachments, invites and activation codes, and the
+org itself. People keep their sign-in and their other orgs. It answers
+`{ message, deleted: { memberships, timeEntries, projects, tickets, invites } }`, and **409**
+`subscription_active` while Stripe still bills the org (cancel it in Billing first; one set to
+end with its period does not count).
+
+### Facebook data deletion
+
+`POST /facebook/data-deletion` is Facebook's callback (a `signed_request`, HMAC-SHA256 with the
+app secret; 400 otherwise). It erases the person behind the Facebook account, as the Data
+Deletion page promises: the identity with its links, refresh sessions and password links, every
+membership in every org with its JIRA settings, their time entries, and the emails sent to them.
+Projects and tickets stay with the org. Where the person was an org's last active admin, its
+longest-standing active manager becomes admin, else its longest-standing active member; an org
+nobody active is left in is deleted as above. One Stripe still bills is left without an active
+member, and logged as an error for the operator. It answers `{ url, confirmation_code }`; the
+status is at `GET /facebook/data-deletion/status/:code`.
 
 ## Users
 

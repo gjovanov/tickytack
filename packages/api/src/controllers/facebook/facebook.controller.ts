@@ -1,8 +1,8 @@
 import { Elysia, t } from 'elysia'
 import { createHmac, timingSafeEqual, randomUUID } from 'crypto'
 import { config } from 'config/src'
-import { userDao, dataDeletionRequestDao } from 'services/src/dao'
-import { Identity, TimeEntry, User } from 'db/src/models'
+import { dataDeletionRequestDao } from 'services/src/dao'
+import { eraseFacebookAccount } from 'services/src/biz/identity/erasure.service'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
 import logger from 'services/src/logger/logger'
@@ -41,7 +41,7 @@ function verifySignedRequest(signedRequest: string, appSecret: string) {
 export const facebookController = new Elysia({ prefix: '/facebook' })
   .post(
     '/data-deletion',
-    async ({ body }) => {
+    async ({ body, security }: any) => {
       const appSecret = config.oauth.facebook.clientSecret
       if (!appSecret) {
         throw new BadRequestError('Facebook app secret not configured')
@@ -55,38 +55,25 @@ export const facebookController = new Elysia({ prefix: '/facebook' })
       }
 
       const confirmationCode = randomUUID()
-      const user = await userDao.findByOAuthProviderId('facebook', facebookUserId)
+      // The person behind the account, in every org, as the Data Deletion page promises; each org
+      // they leave keeps an admin (`erasure.service.ts`). Their sessions end at the next request.
+      const erased = await eraseFacebookAccount(facebookUserId, security?.validator)
+      await dataDeletionRequestDao.create({
+        confirmationCode,
+        facebookUserId,
+        ...(erased.found ? { status: 'completed', completedAt: new Date() } : { status: 'user_not_found' }),
+      } as any)
 
-      if (user) {
-        // Delete user's time entries and then the user
-        await TimeEntry.deleteMany({ userId: user._id })
-        await userDao.delete(user._id as string)
-
-        await dataDeletionRequestDao.create({
-          confirmationCode,
-          facebookUserId,
-          userId: user._id,
-          status: 'completed',
-          completedAt: new Date(),
-        } as any)
-
-        logger.info(`Facebook data deletion completed for user ${user.email} (FB ID: ${facebookUserId})`)
-      }
-
-      // The Facebook link itself, wherever a copy of it is: on the person, and on their other
-      // memberships (a membership created for a person carries a copy of their links).
-      const link = { oauthProviders: { provider: 'facebook', providerId: facebookUserId } }
-      await Identity.updateMany({ 'oauthProviders.provider': 'facebook', 'oauthProviders.providerId': facebookUserId }, { $pull: link }).exec()
-      await User.updateMany({ 'oauthProviders.provider': 'facebook', 'oauthProviders.providerId': facebookUserId }, { $pull: link }).exec()
-
-      if (!user) {
-        await dataDeletionRequestDao.create({
-          confirmationCode,
-          facebookUserId,
-          status: 'user_not_found',
-        } as any)
-
-        logger.info(`Facebook data deletion requested but no user found for FB ID: ${facebookUserId}`)
+      // Ids and counts only: the person is gone, their address stays out of the log too.
+      logger.info(
+        erased.found
+          ? `Facebook data deletion ${confirmationCode}: ${erased.memberships} membership(s) and ${erased.timeEntries} time entries deleted, ${erased.adminsMade} admin(s) made, ${erased.orgsDeleted} org(s) deleted`
+          : `Facebook data deletion ${confirmationCode}: no account linked`,
+      )
+      if (erased.billedOrgsLeft.length) {
+        logger.error(
+          `Facebook data deletion ${confirmationCode}: org(s) ${erased.billedOrgsLeft.join(', ')} left without an active member while Stripe still bills them. Cancel the subscription in Stripe, then delete the org in the app pod (deleteOrgAndContents, policy/orgs.ts).`,
+        )
       }
 
       return {

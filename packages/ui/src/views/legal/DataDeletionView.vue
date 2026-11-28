@@ -8,14 +8,15 @@
         </router-link>
 
         <h1 class="text-h3 font-weight-bold mb-2">Data Deletion</h1>
-        <p class="text-body-2 legal-muted mb-8">Last updated: March 2026</p>
+        <p class="text-body-2 legal-muted mb-8">Last updated: November 2026</p>
 
         <section class="mb-8">
           <h2 class="text-h5 font-weight-bold mb-3">1. How to Delete Your Data Through TickyTack</h2>
           <p class="text-body-1 legal-muted">
-            You can request deletion of your account and all associated data by contacting your organization
-            administrator, who can remove your account from the admin panel. Alternatively, you can email us
-            directly at <a href="mailto:privacy@tickytack.app" class="text-primary">privacy@tickytack.app</a>
+            An organization's administrator can remove you from that organization in the admin panel; your
+            account and your other organizations stay. To delete your account and all associated data in
+            every organization, email us at
+            <a href="mailto:privacy@tickytack.app" class="text-primary">privacy@tickytack.app</a>
             with the subject line "Data Deletion Request" and we will process your request.
           </p>
         </section>
@@ -47,12 +48,14 @@
           <ul class="text-body-1 legal-muted ml-6">
             <li class="mb-1">Your account information (name, email, username)</li>
             <li class="mb-1">Your OAuth tokens and provider connections</li>
-            <li class="mb-1">Your time entries and tracked hours</li>
+            <li class="mb-1">Your time entries and tracked hours, in every organization you belong to</li>
             <li class="mb-1">Your JIRA integration settings</li>
           </ul>
           <p class="text-body-1 legal-muted mt-3">
-            Organization-level data such as projects and tickets are retained for other team members.
-            Anonymized or aggregated data may be retained as described in our
+            Organization-level data such as projects and tickets are retained for other team members. Where
+            you were an organization's last administrator, its longest-standing active manager (or, without
+            one, member) becomes its administrator; an organization with no other active member is deleted
+            with everything in it. Anonymized or aggregated data may be retained as described in our
             <router-link to="/privacy" class="text-primary">Privacy Policy</router-link>.
           </p>
         </section>

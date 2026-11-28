@@ -3,6 +3,7 @@ import { orgDao } from 'services/src/dao'
 import { createOrgForPerson } from 'services/src/biz/identity/account.service'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
 import { assertMayManageOrg } from 'services/src/biz/policy/roles'
+import { deleteOrgAndContents } from 'services/src/biz/policy/orgs'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import type { Person } from '../../types'
@@ -76,9 +77,12 @@ export const orgController = new Elysia({ prefix: '/org' })
       }),
     },
   )
-  .delete('/:orgId', async ({ params: { orgId }, user }) => {
+  // The org and everything in it (`policy/orgs.ts`): its members' sessions end at their next
+  // request, this one's included; the tab moves to the org picker. 409 while Stripe still bills it.
+  .delete('/:orgId', async ({ params: { orgId }, user, security }) => {
     if (!user) throw new UnauthorizedError()
     assertMayManageOrg(user)
-    await orgDao.delete(orgId)
-    return { message: 'Organization deleted' }
+    const deleted = await deleteOrgAndContents(orgId, { forget: (id) => security.validator.forgetUser(id) })
+    if (!deleted) throw new NotFoundError('Organization not found')
+    return { message: 'Organization deleted', deleted }
   })

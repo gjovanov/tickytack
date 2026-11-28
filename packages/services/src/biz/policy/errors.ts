@@ -9,6 +9,7 @@
  *   - 403 `outranked`            the caller does not outrank the member they act on
  *   - 403 `self_change`          nobody changes their own role, or switches off or deletes themselves
  *   - 409 `last_admin`           the org would be left without an active admin
+ *   - 409 `subscription_active`  Stripe still bills the org that would be deleted (`orgs.ts`)
  *
  * Records the caller may not reach are not refused here: they are 404, as if they did not exist
  * (`records.ts`), so their ids cannot be probed.
@@ -21,6 +22,7 @@ export type PolicyRefusal =
   | 'outranked'
   | 'self_change'
   | 'last_admin'
+  | 'subscription_active'
 
 const STATUS: Record<PolicyRefusal, number> = {
   invalid_role: 400,
@@ -30,6 +32,7 @@ const STATUS: Record<PolicyRefusal, number> = {
   outranked: 403,
   self_change: 403,
   last_admin: 409,
+  subscription_active: 409,
 }
 
 export class PolicyError extends Error {

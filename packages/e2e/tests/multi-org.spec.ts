@@ -86,4 +86,27 @@ test.describe('One sign-in, several organizations', () => {
     await expect(orgItem(page, `${slug} · Admin`)).toHaveCount(1)
     await expect(orgItem(page, 'north-co · Member')).toHaveCount(1)
   })
+
+  test('deleting an organization ends its session and lands on the picker without it', async ({ page }) => {
+    const slug = `gone-co-${Date.now()}`
+    await signInAsPat(page)
+    await page.waitForURL('**/orgs')
+    await orgItem(page, 'North Co').click()
+    await page.waitForURL('**/timesheet')
+    await page.getByTestId('org-switcher').click()
+    await page.locator('.v-list-item', { hasText: 'New organization' }).click()
+    await page.getByLabel('Organization name').fill('Gone Co')
+    await page.getByLabel('Organization address').fill(slug)
+    await page.getByRole('button', { name: 'Create' }).click()
+    await expect(page.getByTestId('org-switcher')).toContainText('Gone Co', { timeout: 15000 })
+
+    await page.goto('/admin/orgs')
+    page.once('dialog', (dialog) => dialog.accept())
+    await page.locator('.v-data-table tbody tr', { hasText: 'Gone Co' }).locator('.mdi-delete').click()
+    // The picker itself: `**/orgs` would match the admin page this starts on.
+    await page.waitForURL((url) => url.pathname === '/orgs')
+    await expect(page.getByText('Choose an organization')).toBeVisible()
+    await expect(orgItem(page, 'North Co')).toContainText('north-co · Member')
+    await expect(orgItem(page, slug)).toHaveCount(0)
+  })
 })
