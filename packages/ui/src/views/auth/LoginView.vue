@@ -15,6 +15,9 @@
               class="mb-4"
             >
               {{ $t('auth.login.registered') }}
+              <router-link :to="{ name: 'auth.resend-activation' }" class="d-block mt-1" data-testid="resend-activation-link">
+                {{ $t('auth.activation.ask') }}
+              </router-link>
             </v-alert>
             <v-alert
               v-if="passwordSet"
@@ -84,6 +87,14 @@
                 class="mb-4"
               >
                 {{ error }}
+                <router-link
+                  v-if="inactive"
+                  :to="{ name: 'auth.resend-activation' }"
+                  class="d-block mt-1"
+                  data-testid="resend-activation-link"
+                >
+                  {{ $t('auth.activation.ask') }}
+                </router-link>
               </v-alert>
               <v-btn
                 type="submit"
@@ -145,6 +156,8 @@ const showPassword = ref(false)
 const showOrg = ref(false)
 const loading = ref(false)
 const error = ref('')
+// The sign-in was refused as not active: perhaps a sign-up whose activation link ran out.
+const inactive = ref(false)
 const registered = ref(false)
 // Back from an emailed set-password link: the new password is set, every session ended.
 const passwordSet = ref(false)
@@ -234,6 +247,7 @@ async function handleLogin() {
 
   loading.value = true
   error.value = ''
+  inactive.value = false
   registered.value = false
   passwordSet.value = false
   try {
@@ -248,6 +262,7 @@ async function handleLogin() {
     }
   } catch (err) {
     error.value = refusal(err)
+    inactive.value = err?.response?.data?.code === 'account_inactive'
   } finally {
     loading.value = false
   }

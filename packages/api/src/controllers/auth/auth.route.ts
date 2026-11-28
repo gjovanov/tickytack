@@ -54,6 +54,19 @@ export const authActivate = {
   },
 }
 
+/**
+ * "Send the activation link again", for a password sign-up whose link was lost or ran out. Any
+ * text up to the longest address, like "Forgot password?": the answer is the same for every one.
+ */
+export const authActivationResend = {
+  path: '/activation/resend',
+  schema: {
+    body: t.Object({
+      email: t.String({ maxLength: 320 }),
+    }),
+  },
+}
+
 export const authOrgs = {
   path: '/orgs',
   create: {

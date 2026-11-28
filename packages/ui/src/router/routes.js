@@ -84,6 +84,12 @@ export const routes = [
             meta: { public: true },
           },
           {
+            path: 'resend-activation',
+            name: 'auth.resend-activation',
+            component: () => import('@/views/auth/ResendActivationView.vue'),
+            meta: { public: true },
+          },
+          {
             path: 'forgot-password',
             name: 'auth.forgot-password',
             component: () => import('@/views/auth/ForgotPasswordView.vue'),

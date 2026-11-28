@@ -70,6 +70,8 @@ export default {
     role: 'Role',
     password: 'Password',
     isActive: 'Active',
+    awaitingActivation:
+      'Awaiting activation: this person registered and has not opened their activation link yet. They can ask for a new one at any time; delete them to turn them away.',
     addUser: 'Add User',
     editUser: 'Edit User',
     ownRoleHint: 'Your own role is changed by another admin.',

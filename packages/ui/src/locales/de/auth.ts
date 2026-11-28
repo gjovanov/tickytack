@@ -23,6 +23,15 @@ export default {
     sent: 'Falls diese Adresse zu einem TickyTack-Konto gehört, haben wir einen Link zum Festlegen eines Passworts gesendet. Er ist 60 Minuten gültig.',
     back: 'Zurück zur Anmeldung',
   },
+  activation: {
+    title: 'Neuer Aktivierungslink',
+    intro: 'Geben Sie die E-Mail-Adresse ein, mit der Sie sich registriert haben. Wir senden einen neuen Link, mit dem Sie Ihr Konto aktivieren.',
+    email: 'E-Mail',
+    submit: 'Link senden',
+    sent: 'Falls zu dieser Adresse eine Registrierung auf die Aktivierung wartet, haben wir einen neuen Aktivierungslink gesendet. Er ist {minutes} Minuten gültig.',
+    ask: 'Keine E-Mail erhalten oder Link abgelaufen? Neuen Aktivierungslink senden',
+    newLink: 'Neuen Link senden',
+  },
   setPassword: {
     menu: 'Passwort festlegen',
     title: 'Passwort festlegen',

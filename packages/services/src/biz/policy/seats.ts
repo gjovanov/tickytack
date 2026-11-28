@@ -19,7 +19,9 @@ import { PolicyError } from './errors'
  *   - an OAuth sign-in with an invitation: a new person, an existing person, or (before the
  *     migration) a user not linked to a person yet;
  *   - a signed-in person accepting an invitation;
- *   - switching a membership back on (`memberships.ts`).
+ *   - switching a membership back on (`memberships.ts`);
+ *   - a sign-up asking for its activation link again (`activation.service.ts`): a hold that ran
+ *     out is a seat taken again. It spends nothing before the write, so it asks `keepSeat` only.
  * Founding an org takes its first seat and needs no check.
  *
  * Race-safe for the last seat: each path WRITES first (inserts the membership, or switches it on)
@@ -40,9 +42,14 @@ export function activationPendingUntil(now = new Date()): Date {
   return new Date(now.getTime() + (config.email.activationTokenTtlMinutes + 1) * 60_000)
 }
 
+/** A membership that holds a seat right now: active, or a sign-up whose activation link is live. */
+export function holdingSeat(now = new Date()) {
+  return { $or: [{ isActive: true }, { activationPendingUntil: { $gt: now } }] }
+}
+
 /** The memberships of an org that hold a seat right now. */
 export function seatFilter(orgId: unknown, now = new Date()) {
-  return { orgId, $or: [{ isActive: true }, { activationPendingUntil: { $gt: now } }] }
+  return { orgId, ...holdingSeat(now) }
 }
 
 /** Does this membership hold a seat already: active, or a sign-up whose link is still live? */

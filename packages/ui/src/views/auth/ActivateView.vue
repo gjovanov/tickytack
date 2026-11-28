@@ -9,6 +9,14 @@
         <v-alert v-else :type="status === 'done' ? 'success' : 'error'" class="mt-4">
           {{ message }}
           <template #append>
+            <v-btn
+              v-if="status !== 'done'"
+              variant="text"
+              :to="{ name: 'auth.resend-activation' }"
+              data-testid="resend-activation-link"
+            >
+              {{ $t('auth.activation.newLink') }}
+            </v-btn>
             <v-btn variant="text" :to="{ name: 'auth.login' }">
               {{ status === 'done' ? 'Sign in' : 'Back to login' }}
             </v-btn>

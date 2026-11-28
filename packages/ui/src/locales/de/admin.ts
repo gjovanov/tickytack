@@ -70,6 +70,8 @@ export default {
     role: 'Rolle',
     password: 'Passwort',
     isActive: 'Aktiv',
+    awaitingActivation:
+      'Wartet auf Aktivierung: Diese Person hat sich registriert und ihren Aktivierungslink noch nicht geöffnet. Sie kann jederzeit einen neuen anfordern; löschen Sie sie, um sie abzuweisen.',
     addUser: 'Benutzer hinzufügen',
     editUser: 'Benutzer bearbeiten',
     ownRoleHint: 'Ihre eigene Rolle ändert ein anderer Administrator.',

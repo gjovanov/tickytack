@@ -15,10 +15,11 @@
  * typed username or email address, nor for a person or a refresh family.
  */
 import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test'
-import { IdentityToken } from 'db/src/models'
+import { Code, IdentityToken, User } from 'db/src/models'
 import { createApp } from 'api/src/app'
 import { normalizeAddress, parseTrustedProxies, registerSocketAddress } from 'api/src/client-address'
 import { disclosed, LIMITS, RateLimiter, RateLimitError, rateLimitHeaders, rateLimitScale, SCOPE } from 'api/src/rate-limit'
+import { flushActivationLinks } from 'services/src/biz/identity/activation.service'
 import { flushPasswordLinks } from 'services/src/biz/identity/password-link.service'
 import { makeMember, makeOrg, makePerson, setCookieLine, startDb, stopDb } from './support/multi-org'
 
@@ -272,6 +273,53 @@ describe('forgot password', () => {
   it('20 an hour per client address', async () => {
     for (let i = 0; i < 20; i++) expect((await forgot('192.0.2.200', `n${i}@limit.test`)).status).toBe(202)
     await expect429(await forgot('192.0.2.200', 'n20@limit.test'), 20)
+  })
+})
+
+describe('the activation link again', () => {
+  const resend = (socket: string, email: string) => from(socket, 'POST', '/api/auth/activation/resend', { body: { email } })
+  const forgot = (socket: string, email: string) => from(socket, 'POST', '/api/auth/password/forgot', { body: { email } })
+
+  /** The sign-up's activation code: each link sent replaces the one before. */
+  const codeOf = async (userId: unknown) => {
+    await flushActivationLinks()
+    return String((await Code.findOne({ userId, type: 'user_activation' }).lean())?._id)
+  }
+
+  it('3 links an hour per address, the inbox cap it shares with "Forgot password?"; past it the same 202', async () => {
+    const una = await User.create({
+      email: 'una@limit.test',
+      username: 'una',
+      firstName: 'Una',
+      lastName: 'Signup',
+      role: 'member',
+      orgId: vega._id,
+      isActive: false,
+      activationPendingUntil: new Date(Date.now() + 5 * 60_000),
+    })
+    const first = await resend('192.0.2.61', 'una@limit.test')
+    expect(first.status).toBe(202)
+    const answer = await first.json()
+    const codes = [await codeOf(una._id)]
+    for (let i = 2; i <= 3; i++) {
+      expect((await resend(`192.0.2.6${i}`, 'una@limit.test')).status).toBe(202)
+      codes.push(await codeOf(una._id))
+    }
+    expect(new Set(codes).size).toBe(3)
+
+    const fourth = await resend('192.0.2.64', 'UNA@limit.test')
+    expect(fourth.status).toBe(202)
+    expect(await fourth.json()).toEqual(answer)
+    expect(fourth.headers.get('retry-after')).toBeNull()
+    expect(await codeOf(una._id)).toBe(codes[2])
+  })
+
+  it('20 an hour per client address, together with "Forgot password?"', async () => {
+    for (let i = 0; i < 10; i++) {
+      expect((await resend('192.0.2.210', `r${i}@limit.test`)).status).toBe(202)
+      expect((await forgot('192.0.2.210', `f${i}@limit.test`)).status).toBe(202)
+    }
+    await expect429(await resend('192.0.2.210', 'r10@limit.test'), 20)
   })
 })
 

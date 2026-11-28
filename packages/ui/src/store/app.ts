@@ -243,6 +243,14 @@ export const useAppStore = defineStore('app', {
       await httpClient.post('/auth/password/forgot', { email, locale: this.locale })
     },
     /**
+     * "Send the activation link again": the same answer whether or not the address has a sign-up
+     * waiting. Answers how long a new link lasts.
+     */
+    async resendActivation(email: string): Promise<{ minutes: number }> {
+      const { data } = await httpClient.post('/auth/activation/resend', { email })
+      return { minutes: Number(data?.minutes) || 0 }
+    },
+    /**
      * Set the password with the token of an emailed link. Every session of the person ends with
      * it, this browser's too, so this tab signs out and the person signs in with the new password.
      */

@@ -1,5 +1,5 @@
 import { Elysia } from 'elysia'
-import { Identity, type IIdentity } from 'db/src/models'
+import { Identity, User, type IIdentity } from 'db/src/models'
 import { orgDao, userDao, inviteDao, codeDao } from 'services/src/dao'
 import { sendEmail } from 'services/src/biz/email.service'
 import { escapeHtml } from 'services/src/biz/mailer'
@@ -10,16 +10,29 @@ import { changePassword, createOrgForPerson, hasOwnCredential } from 'services/s
 import { landInOrg, login, orgList, reissueSession, switchOrg } from 'services/src/biz/identity/login.service'
 import { asIdentityClaims, membershipsOf, tokenize } from 'services/src/biz/identity/session.service'
 import { invitedRole } from 'services/src/biz/policy/invites'
-import { activationPendingUntil, assertSeatAvailable, withNewSeat } from 'services/src/biz/policy/seats'
+import { activationPendingUntil, assertSeatAvailable, holdingSeat, withNewSeat } from 'services/src/biz/policy/seats'
+import {
+  activationResendAnswer,
+  requestActivationLinks,
+  sendActivationEmail,
+} from 'services/src/biz/identity/activation.service'
 import { endSessionsForNewPassword } from 'services/src/biz/identity/refresh-session.service'
 import { config } from 'config/src'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import { rateLimitHeaders } from '../../rate-limit'
 import type { Security } from '../../security'
-import { authRegister, authLogin, authMe, authActivate, authOrgs, authSwitch, authPassword } from './auth.route'
+import {
+  authRegister,
+  authLogin,
+  authMe,
+  authActivate,
+  authActivationResend,
+  authOrgs,
+  authSwitch,
+  authPassword,
+} from './auth.route'
 import { HANDOFF_COOKIE, handoffCookieOptions, clearedCookie } from './handoff-cookie'
-import { sendActivationEmail } from './activation-email'
 import { choiceAnswer, orgSummary, sessionAnswer, type AnswerContext } from './session-answer'
 import type { Person, UserTokenized } from '../../types'
 
@@ -203,13 +216,17 @@ export const authController = new Elysia({ prefix: '/auth' })
       const code = await codeDao.findActivationCode(userId, token)
       if (!code) throw new BadRequestError('Invalid or expired activation token')
 
-      const user = await userDao.findById(userId)
+      // Only a membership that holds its seat: a sign-up whose hold is live, or one an admin has
+      // switched on meanwhile. One an admin switched off stays off: a switch clears the hold, and
+      // its link no longer switches it back on. Active now, it holds its seat as any active member
+      // does (`policy/seats.ts`).
+      const user = await User.findOneAndUpdate(
+        { _id: userId, ...holdingSeat() },
+        { $set: { isActive: true }, $unset: { activationPendingUntil: 1 } },
+        { new: true },
+      ).exec()
       if (!user) throw new BadRequestError('Invalid or expired activation token')
 
-      // Active now, so it holds its seat as any active member does (`policy/seats.ts`).
-      user.isActive = true
-      user.activationPendingUntil = undefined
-      await user.save()
       // The link proved the address: the person is live, and their email verified.
       await completeActivation(user)
 
@@ -228,6 +245,24 @@ export const authController = new Elysia({ prefix: '/auth' })
       return { message: 'Account activated successfully. You can now sign in.' }
     },
     authActivate.schema,
+  )
+  /**
+   * "Send the activation link again" (`activation.service.ts`). The same 202 for every address,
+   * waiting for activation or not, after the same work: one lookup. Limited like "Forgot
+   * password?": per client (20 an hour, a 429), and per address the links go to (the inbox cap the
+   * two share, 3 an hour), so it cannot be used to flood someone's inbox. Past that cap nothing
+   * more is sent, and the answer is the same 202.
+   */
+  .post(
+    authActivationResend.path,
+    async ({ body, request, security, set }: any) => {
+      const s = security as Security
+      rateLimitHeaders(set.headers, s.limiter.hit('forgot-ip', s.clientKey(request)))
+      await requestActivationLinks(body.email, { mayEmail: (address) => s.limiter.admit('forgot-address', address) })
+      set.status = 202
+      return activationResendAnswer()
+    },
+    authActivationResend.schema,
   )
   .get(authMe.path, async ({ user }) => {
     if (!user) throw new UnauthorizedError()

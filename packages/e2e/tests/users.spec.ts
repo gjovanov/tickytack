@@ -68,4 +68,30 @@ test.describe('Users', () => {
     // Invitations are for admins: no Invites entry in the nav.
     await expect(page.locator('.v-navigation-drawer').getByText('Invites')).toHaveCount(0)
   })
+
+  // A sign-up that has not activated yet is not "off": it can still come in with a new link, so the
+  // list says what it is. (Made by hand in the answer: a real one would take a seat of the seed org.)
+  test('marks a sign-up awaiting activation', async ({ authenticatedPage: page }) => {
+    await page.route('**/api/org/*/user', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback()
+      const response = await route.fetch()
+      const list = await response.json()
+      list.push({
+        _id: '65f0000000000000000000aa',
+        email: 'waiting@sample.example',
+        username: 'waiting',
+        firstName: 'Wai',
+        lastName: 'Ting',
+        role: 'member',
+        isActive: false,
+        activationPendingUntil: new Date(Date.now() - 60_000).toISOString(),
+      })
+      await route.fulfill({ response, json: list })
+    })
+    await navigateViaNav(page, 'Users')
+    await page.waitForURL('**/admin/users')
+    await waitForLoad(page)
+    await expect(page.getByTestId('awaiting-activation')).toHaveCount(1)
+    await expect(page.getByRole('cell', { name: 'waiting', exact: true })).toBeVisible()
+  })
 })

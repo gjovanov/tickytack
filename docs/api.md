@@ -72,6 +72,7 @@ Single records are answered as JSON.
 | `POST` | `/auth/logout-all` | Sign out everywhere: every browser and device of the person |
 | `POST` | `/auth/password` | Change your password; signs out every other browser |
 | `POST` | `/auth/password/forgot` | `{ email, locale? }`: emails a set-password link to the person the address names; always 202 |
+| `POST` | `/auth/activation/resend` | `{ email }`: a new activation link for every sign-up of the address still waiting; always 202, `{ message, minutes }` |
 | `POST` | `/auth/password/set` | `{ token, password }` from the link; signs the person out everywhere |
 | `POST` | `/auth/password/link` | "Set a password": the link, to the signed-in person's own address |
 | `POST` | `/auth/logout` | Sign-out of earlier clients: ends the tab's refresh session |
@@ -103,10 +104,11 @@ Limited endpoints answer `X-RateLimit-Limit`, `-Remaining` and `-Reset` (epoch s
 client's own limit, the one per client address, and never for a limit per identifier typed,
 email address, person or refresh session: those numbers would tell anyone whether someone else
 has been trying a username. A 429 per identifier typed says the whole window in `Retry-After`.
-"Forgot password?" past an address's limit sends nothing more and answers the same 202; only
-links sent count. A link goes only to a person the address names: not to one a provider
-sign-in founded on an address nobody verified ("Set a password", signed in, still sends one).
-The client is the socket address; when that is a proxy listed in
+"Forgot password?" and "Send the activation link again" past an address's limit send nothing
+more and answer the same 202; only requests that would send count. A set-password link goes
+only to a person the address names: not to one a provider sign-in founded on an address nobody
+verified ("Set a password", signed in, still sends one). The client is the socket address; when
+that is a proxy listed in
 `TRUSTED_PROXIES` (comma-separated IPs or CIDRs, production `10.0.0.0/8`), the address the proxy
 saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry, never one further left.
 `RATE_LIMIT_SCALE` multiplies every limit (the e2e suite runs with 100).
@@ -115,8 +117,8 @@ saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry, never one further
 |-------|-----|-----|
 | Password sign-in | client | 10 a minute |
 | Password sign-in | identifier typed | 5 a minute |
-| Set-password links sent ("Forgot password?", "Set a password") | address | 3 an hour |
-| Forgot password | client | 20 an hour |
+| Set-password and activation links sent ("Forgot password?", "Set a password", a new activation link) | address | 3 an hour |
+| Forgot password, a new activation link (together) | client | 20 an hour |
 | Refresh | refresh session | 60 a minute |
 | Register (also by OAuth), activate, OAuth redeem, set password, unknown refresh cookies | client | 30 a minute |
 | Change password | person | 5 a minute |

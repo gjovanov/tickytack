@@ -40,10 +40,11 @@ export const LIMITS = {
   'login-ip': { max: 10, windowMs: MINUTE },
   /** Password sign-in, per identifier typed (username or email, any case). */
   'login-id': { max: 5, windowMs: MINUTE },
-  /** Set-password links sent, per address they go to: the inbox's cap. "Forgot password?" past it
-   * sends nothing and says nothing (`admit`); "Set a password", signed in, is a 429. */
+  /** Set-password and activation links sent, per address they go to: the inbox's cap. "Forgot
+   * password?" and "Send the activation link again" past it send nothing and say nothing (`admit`);
+   * "Set a password", signed in, is a 429. */
   'forgot-address': { max: 3, windowMs: HOUR },
-  /** "Forgot password", per client address. */
+  /** "Forgot password?" and "Send the activation link again", together, per client address. */
   'forgot-ip': { max: 20, windowMs: HOUR },
   /** Refreshing an access token, per refresh family. */
   refresh: { max: 60, windowMs: MINUTE },

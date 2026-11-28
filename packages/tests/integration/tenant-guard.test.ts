@@ -46,6 +46,7 @@ const NOT_ORG_SCOPED: Record<string, string> = {
   'GET /api/auth/me': 'the session’s own membership',
   'GET /api/auth/orgs': 'the caller’s own memberships',
   'POST /api/auth/activate': 'public, by activation code',
+  'POST /api/auth/activation/resend': 'public, the same answer for every address',
   'POST /api/auth/login': 'public',
   'POST /api/auth/logout': 'ends the tab’s own refresh family',
   'POST /api/auth/logout-all': 'the caller’s own sessions',

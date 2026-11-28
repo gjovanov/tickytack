@@ -23,6 +23,15 @@ export default {
     sent: 'If this address belongs to a TickyTack account, we have sent it a link to set a password. It expires in 60 minutes.',
     back: 'Back to sign in',
   },
+  activation: {
+    title: 'New activation link',
+    intro: 'Enter the email address you registered with, and we send it a new link to activate your account.',
+    email: 'Email',
+    submit: 'Send link',
+    sent: 'If this address has a sign-up waiting for activation, we have sent it a new activation link. It expires in {minutes} minutes.',
+    ask: 'No email, or the link ran out? Send a new activation link',
+    newLink: 'Send a new link',
+  },
   setPassword: {
     menu: 'Set a password',
     title: 'Set your password',

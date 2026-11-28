@@ -20,7 +20,13 @@
         </v-chip>
       </template>
       <template #item.isActive="{ item }">
-        <v-icon :color="item.isActive ? 'success' : 'grey'">
+        <!-- A sign-up that has not activated yet: not on, and it can still come in (a new link). -->
+        <v-tooltip v-if="!item.isActive && item.activationPendingUntil" :text="$t('admin.user.awaitingActivation')" max-width="320">
+          <template #activator="{ props }">
+            <v-icon v-bind="props" color="warning" data-testid="awaiting-activation">mdi-email-clock-outline</v-icon>
+          </template>
+        </v-tooltip>
+        <v-icon v-else :color="item.isActive ? 'success' : 'grey'">
           {{ item.isActive ? 'mdi-check-circle' : 'mdi-close-circle' }}
         </v-icon>
       </template>
