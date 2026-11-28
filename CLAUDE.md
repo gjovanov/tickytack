@@ -62,6 +62,8 @@ see docs/deployment.md, "Erasing a person on request".
 ```bash
 ssh mars
 cd /home/gjovanov/tickytack && git checkout master && git pull --ff-only
+git status --short && git log --oneline -1    # clean, and the commit you mean to ship: a pull
+                                               # refused over a local edit leaves the old code
 rm -rf node_modules packages/*/node_modules   # see the build-context note above
 
 docker build -t registry.roomler.ai/tickytack:build-$$ .
