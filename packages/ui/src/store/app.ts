@@ -21,17 +21,22 @@ interface AuthUser {
   iid?: string
 }
 
+/** How the org's plan is paid: told to its billing admins only. */
 interface OrgSubscription {
   plan: string
   status: string
   currentPeriodEnd: string | null
   cancelAtPeriodEnd: boolean
+  /** Stripe has a customer for the org: its portal can be opened. */
+  hasCustomer: boolean
 }
 
 interface OrgInfo {
   id: string
   name: string
   slug: string
+  /** The org's plan, for everyone in it (`/auth/me`). */
+  plan?: string
   subscription?: OrgSubscription
 }
 

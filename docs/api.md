@@ -161,6 +161,11 @@ Answers `{ user, org, token, expiresIn }` (or the org picker) and sets the `ttt_
 | `PUT` | `/org/:orgId` | admin (403 otherwise) | Update organization |
 | `DELETE` | `/org/:orgId` | admin (403 otherwise) | Delete the organization and everything in it |
 
+Every answer with the org (these routes, and `org` in `GET /auth/me`) gives everyone in it its `plan`.
+How it is paid is the admins': only they also get `subscription`, `{ plan, status, currentPeriodEnd,
+cancelAtPeriodEnd, hasCustomer }`, where `hasCustomer` says Stripe has a customer for the org (the
+Billing page then offers Stripe's portal). Stripe's own ids are never sent.
+
 `DELETE /org/:orgId` deletes the memberships first, so every session in the org ends at its next
 request, the caller's included (the web app moves the tab to the org picker). Then the time
 entries, projects, tickets with their imported attachments, invites and activation codes, and the

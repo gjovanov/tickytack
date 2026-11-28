@@ -38,7 +38,8 @@
           </div>
         </div>
         <v-btn
-          v-if="can.manageBilling && subscription?.stripeCustomerId"
+          v-if="can.manageBilling && subscription?.hasCustomer"
+          data-testid="billing-portal"
           variant="outlined"
           @click="openPortal"
           :loading="portalLoading"
@@ -120,13 +121,13 @@ const portalLoading = ref(false)
 const checkoutLoading = ref(null)
 
 // The plan of the org THIS tab is in (`/auth/me`, read again when the page opens: it may have
-// changed at checkout).
+// changed at checkout). How it is paid is told to the billing admins only.
 const subscription = computed(() => {
   return appStore.currentOrg?.subscription || {}
 })
 
 const currentPlan = computed(() => {
-  return subscription.value?.plan || 'free'
+  return appStore.currentOrg?.plan || subscription.value?.plan || 'free'
 })
 
 async function fetchPlans() {

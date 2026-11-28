@@ -34,6 +34,7 @@ import {
 } from './auth.route'
 import { HANDOFF_COOKIE, handoffCookieOptions, clearedCookie } from './handoff-cookie'
 import { choiceAnswer, orgSummary, sessionAnswer, type AnswerContext } from './session-answer'
+import { planFor } from '../org/org-view'
 import type { Person, UserTokenized } from '../../types'
 
 /** The rate-limit key of a typed sign-in identifier: one bucket per name, whatever its case. */
@@ -287,21 +288,8 @@ export const authController = new Elysia({ prefix: '/auth' })
             hasOwnCredential: hasOwnCredential(identity),
           }
         : null,
-      org: org
-        ? {
-            id: String(org._id),
-            name: org.name,
-            slug: org.slug,
-            subscription: org.subscription
-              ? {
-                  plan: org.subscription.plan,
-                  status: org.subscription.status,
-                  currentPeriodEnd: org.subscription.currentPeriodEnd || null,
-                  cancelAtPeriodEnd: org.subscription.cancelAtPeriodEnd || false,
-                }
-              : { plan: 'free', status: 'active', currentPeriodEnd: null, cancelAtPeriodEnd: false },
-          }
-        : null,
+      // The plan for everyone; the subscription for the billing admins only (`org-view.ts`).
+      org: org ? { ...orgSummary(org), ...planFor(org, dbUser.role) } : null,
     }
   })
   // The org menu: exactly the caller's own active memberships, the current one marked.

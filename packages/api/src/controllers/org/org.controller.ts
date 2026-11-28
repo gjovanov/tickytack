@@ -5,6 +5,7 @@ import { IdentityError } from 'services/src/biz/identity/identity.service'
 import { assertMayManageOrg } from 'services/src/biz/policy/roles'
 import { deleteOrgAndContents } from 'services/src/biz/policy/orgs'
 import NotFoundError from '../../errors/NotFoundError'
+import { orgView } from './org-view'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import type { Person } from '../../types'
 
@@ -14,11 +15,12 @@ import type { Person } from '../../types'
  * (`GET /auth/orgs`) and are managed after switching to them.
  */
 export const orgController = new Elysia({ prefix: '/org' })
-  // The org of this session, as a list (the admin page's table).
+  // The org of this session, as a list (the admin page's table). As its members see it: the
+  // subscription is the billing admins' (`org-view.ts`).
   .get('/', async ({ user }) => {
     if (!user) throw new UnauthorizedError()
     const org = await orgDao.findById(user.orgId)
-    return org ? [org] : []
+    return org ? [orgView(org, user.role)] : []
   })
   // Found an org as the signed-in person, who becomes its admin (same as `POST /auth/orgs`, which
   // also answers with a session there). It used to create an org nobody was a member of.
@@ -32,9 +34,9 @@ export const orgController = new Elysia({ prefix: '/org' })
         ...(body.description !== undefined ? { description: body.description } : {}),
         settings: { weekStartsOn: 1, workingHoursPerDay: body.settings?.workingHoursPerDay || 8 },
       } as any)
-      // A plain object: Elysia answers a mongoose document as text (its inspect output), and the
-      // admin page reads the new org's id from this answer to move into it.
-      return (updated ?? org).toJSON()
+      // The admin page reads the new org's id from this answer to move into it. Its founder is its
+      // admin.
+      return orgView(updated ?? org, 'admin')
     },
     {
       body: t.Object({
@@ -49,10 +51,11 @@ export const orgController = new Elysia({ prefix: '/org' })
       }),
     },
   )
-  .get('/:orgId', async ({ params: { orgId } }) => {
+  .get('/:orgId', async ({ params: { orgId }, user }) => {
+    if (!user) throw new UnauthorizedError()
     const org = await orgDao.findById(orgId)
     if (!org) throw new NotFoundError('Organization not found')
-    return org.toJSON()
+    return orgView(org, user.role)
   })
   .put(
     '/:orgId',
@@ -62,7 +65,7 @@ export const orgController = new Elysia({ prefix: '/org' })
       assertMayManageOrg(user)
       const org = await orgDao.update(orgId, body)
       if (!org) throw new NotFoundError('Organization not found')
-      return org.toJSON()
+      return orgView(org, user.role)
     },
     {
       body: t.Object({
