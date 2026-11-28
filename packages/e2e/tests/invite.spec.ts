@@ -47,6 +47,12 @@ test.describe('Invite System', () => {
       await expect(page.locator('.v-data-table')).toBeVisible()
     })
 
+    test('admins have an Invites entry in the nav', async ({ page }) => {
+      await expect(page.locator('.v-navigation-drawer').getByText('Invites')).toBeVisible()
+      await page.locator('.v-navigation-drawer').getByText('Invites').click()
+      await page.waitForURL('**/admin/invites')
+    })
+
     test('admin can open create invite dialog', async ({ page }) => {
       await page.goto('/admin/invites')
       await page.waitForLoadState('networkidle')
@@ -86,10 +92,8 @@ test.describe('Invite System', () => {
       // Dialog should close
       await expect(dialog).toBeHidden({ timeout: 5000 })
 
-      // Reload to get properly formatted list from API
-      await page.goto('/admin/invites')
-      await page.waitForLoadState('networkidle')
-
+      // The new invite is in the table at once: the API answers it as JSON (it used to answer
+      // text, and the page needed a reload to show it).
       // Table should show an active invite chip
       await expect(page.locator('.v-chip', { hasText: 'active' }).first()).toBeVisible({ timeout: 5000 })
       // Code should be visible

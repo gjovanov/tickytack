@@ -1,14 +1,19 @@
 import { test as base, type Page } from '@playwright/test'
 
-export async function login(page: Page) {
+/** Sign in as a seeded member of `sample-co` (gjovanov is its admin, adoe a member). */
+export async function loginAs(page: Page, username: string, password: string) {
   await page.goto('/auth/login')
   await page.getByTestId('specific-org').click()
   await page.getByLabel('Organization').fill('sample-co')
-  await page.getByLabel('Username').fill('gjovanov')
-  await page.locator('input[type="password"]').fill('admin123')
+  await page.getByLabel('Username').fill(username)
+  await page.locator('input[type="password"]').fill(password)
   await page.getByRole('button', { name: 'Sign In' }).click()
   await page.waitForURL('**/timesheet')
   await page.waitForLoadState('networkidle')
+}
+
+export async function login(page: Page) {
+  await loginAs(page, 'gjovanov', 'admin123')
 }
 
 // Fixture that provides an authenticated page

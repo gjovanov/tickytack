@@ -72,6 +72,12 @@ test.describe('OAuth Login', () => {
     await expect(page.getByText('555-0100')).toHaveCount(0)
   })
 
+  // An invitation to an org whose plan has no free seat: the plan is named, nobody joins.
+  test('a seat_limit refusal says the organization is full', async ({ page }) => {
+    await page.goto('/auth/login?error=seat_limit')
+    await expect(page.getByText('This organization has reached the user limit of its plan')).toBeVisible({ timeout: 5000 })
+  })
+
   // Several legacy accounts share the provider sign-in: the org is asked for.
   test('a choose_org refusal opens the organization field', async ({ page }) => {
     await page.goto('/auth/login?error=choose_org')

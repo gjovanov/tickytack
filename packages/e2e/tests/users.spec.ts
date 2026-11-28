@@ -1,4 +1,4 @@
-import { test, expect } from '../fixtures/auth.fixture'
+import { test, expect, loginAs } from '../fixtures/auth.fixture'
 import { navigateViaNav, waitForLoad } from '../helpers/selectors'
 
 test.describe('Users', () => {
@@ -40,5 +40,32 @@ test.describe('Users', () => {
 
     // Verify new user appears in table
     await expect(page.getByRole('cell', { name: username, exact: true })).toBeVisible()
+  })
+
+  // The role select offers only what the admin may give, and their own role stays as it is.
+  test('an admin cannot change their own role', async ({ authenticatedPage: page }) => {
+    await navigateViaNav(page, 'Users')
+    await page.waitForURL('**/admin/users')
+    await waitForLoad(page)
+
+    await page.getByRole('row').filter({ has: page.getByRole('cell', { name: 'gjovanov', exact: true }) }).getByRole('button').first().click()
+    const dialog = page.locator('.v-dialog')
+    await expect(dialog).toBeVisible()
+    await expect(dialog.getByText('Your own role is changed by another admin.')).toBeVisible()
+    await expect(dialog.locator('.v-select')).toHaveClass(/v-input--disabled/)
+  })
+
+  // A member lists the org's members but changes nobody: no add, edit or delete buttons.
+  test('a member sees the members read-only', async ({ page }) => {
+    await loginAs(page, 'adoe', 'member123')
+    await navigateViaNav(page, 'Users')
+    await page.waitForURL('**/admin/users')
+    await waitForLoad(page)
+
+    await expect(page.getByRole('cell', { name: 'gjovanov', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: 'Add User' })).toHaveCount(0)
+    await expect(page.locator('.v-data-table tbody .mdi-pencil, .v-data-table tbody .mdi-delete')).toHaveCount(0)
+    // Invitations are for admins: no Invites entry in the nav.
+    await expect(page.locator('.v-navigation-drawer').getByText('Invites')).toHaveCount(0)
   })
 })
