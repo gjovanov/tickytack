@@ -48,7 +48,7 @@ export function useAppI18n() {
     value: number,
     options?: Intl.NumberFormatOptions,
   ): string {
-    return n(value, options)
+    return options ? n(value, options) : n(value)
   }
 
   function formatCurrency(value: number, currency = 'EUR'): string {

@@ -40,7 +40,9 @@ export function saveLocale(locale: SupportedLocale): void {
   }
 }
 
-const i18n = createI18n<[MessageSchema], SupportedLocale>({
+// `false`: the Composition API instance, as `legacy: false` makes it (the type argument
+// otherwise defaults to the legacy API's types, where `global.locale` is a plain string).
+const i18n = createI18n<[MessageSchema], SupportedLocale, false>({
   legacy: false,
   locale: getInitialLocale(),
   fallbackLocale: FALLBACK_LOCALE,
