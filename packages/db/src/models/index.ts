@@ -6,6 +6,8 @@ export { Invite, type IInvite, type InviteStatus } from './invite.model'
 export { Project, type IProject, type ProjectSource } from './project.model'
 export {
   Ticket,
+  TICKET_STATUSES,
+  TICKET_PRIORITIES,
   type ITicket,
   type ITicketAttachment,
   type TicketStatus,

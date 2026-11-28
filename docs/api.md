@@ -255,6 +255,9 @@ confirmation code is looked up at the same status route; the record holds no add
 
 Ticket `key` is auto-generated on create: `{projectKey}-{sequenceNumber}`.
 
+A `status` or `priority` outside these lists is refused with `400` (`Unknown status "…"`), and nothing
+is filed or changed.
+
 ## Time Entries
 
 | Method | Path | Auth | Description |

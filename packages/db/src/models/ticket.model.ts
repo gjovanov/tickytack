@@ -1,7 +1,10 @@
 import { Schema, model, type Document, type Types } from 'mongoose'
 
-export type TicketStatus = 'open' | 'in_progress' | 'done' | 'closed'
-export type TicketPriority = 'lowest' | 'low' | 'medium' | 'high' | 'highest'
+/** What a ticket's status and priority can be: the schema's enums, and all the API accepts. */
+export const TICKET_STATUSES = ['open', 'in_progress', 'done', 'closed'] as const
+export const TICKET_PRIORITIES = ['lowest', 'low', 'medium', 'high', 'highest'] as const
+export type TicketStatus = (typeof TICKET_STATUSES)[number]
+export type TicketPriority = (typeof TICKET_PRIORITIES)[number]
 
 export type TicketSource = 'jira' | null
 
@@ -48,12 +51,12 @@ const ticketSchema = new Schema<ITicket>(
     reporterId: { type: Schema.Types.ObjectId, ref: 'User', required: true },
     status: {
       type: String,
-      enum: ['open', 'in_progress', 'done', 'closed'],
+      enum: [...TICKET_STATUSES],
       default: 'open',
     },
     priority: {
       type: String,
-      enum: ['lowest', 'low', 'medium', 'high', 'highest'],
+      enum: [...TICKET_PRIORITIES],
       default: 'medium',
     },
     estimatedHours: { type: Number, default: null },
