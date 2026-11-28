@@ -6,9 +6,10 @@
  * plugin, so it limited nothing (see `rate-limit.ts`). Each test here would have passed N+1
  * requests through it.
  *
- * And the key: the socket address, unless that is a trusted proxy (`TRUSTED_PROXIES`); then the
- * right-most `X-Forwarded-For` hop that is not one of ours. The tests hand the app the socket
- * address the way `index.ts` does (`registerSocketAddress`).
+ * And the key: the socket address, unless that is a trusted proxy (`TRUSTED_PROXIES`); then what
+ * the proxy saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry. The tests hand the
+ * app the socket address the way `index.ts` does (`registerSocketAddress`), and the proxy is
+ * production's: nginx in front of a NodePort, so every socket is a 10.x node address.
  */
 import { describe, it, expect, beforeAll, afterAll, spyOn } from 'bun:test'
 import { createApp } from 'api/src/app'
@@ -17,18 +18,19 @@ import { LIMITS, RateLimiter, RateLimitError, rateLimitScale } from 'api/src/rat
 import { makeMember, makeOrg, makePerson, sessionClaims, setCookieLine, sign, startDb, stopDb } from './support/multi-org'
 
 let clock = Date.now()
-const app = createApp({ trustedProxies: '10.10.0.0/16, 10.244.0.0/16', rateLimitScale: 1, now: () => clock })
+const app = createApp({ trustedProxies: '10.0.0.0/8', rateLimitScale: 1, now: () => clock })
 
 /** A request from `socket`, as `index.ts` hands it to the app. */
 function from(
   socket: string,
   method: string,
   path: string,
-  opts: { body?: unknown; xff?: string; token?: string; cookie?: string } = {},
+  opts: { body?: unknown; xff?: string; realIp?: string; token?: string; cookie?: string } = {},
 ) {
   const headers: Record<string, string> = {}
   if (opts.body !== undefined) headers['content-type'] = 'application/json'
   if (opts.xff) headers['x-forwarded-for'] = opts.xff
+  if (opts.realIp) headers['x-real-ip'] = opts.realIp
   if (opts.token) headers.authorization = `Bearer ${opts.token}`
   if (opts.cookie) headers.cookie = opts.cookie
   const request = new Request(`http://localhost${path}`, {
@@ -40,8 +42,8 @@ function from(
   return app.handle(request)
 }
 
-const login = (socket: string, username: string, password = 'wrong-password', xff?: string) =>
-  from(socket, 'POST', '/api/auth/login', { body: { username, password }, xff })
+const login = (socket: string, username: string, password = 'wrong-password', via: { xff?: string; realIp?: string } = {}) =>
+  from(socket, 'POST', '/api/auth/login', { body: { username, password }, ...via })
 
 async function expect429(res: Response, limit: number) {
   expect(res.status).toBe(429)
@@ -107,33 +109,51 @@ describe('password sign-in', () => {
   })
 })
 
-describe('the client is the socket, or the right-most hop our proxies did not write', () => {
-  it('behind a trusted proxy: the hop the proxy appended, whatever the client wrote before it', async () => {
+describe('the client is the socket, or what our proxy saw', () => {
+  // nginx: `X-Real-IP $remote_addr` (replacing the client's), `X-Forwarded-For` appended to.
+  it('behind a trusted proxy: its X-Real-IP, whatever the client wrote in X-Forwarded-For', async () => {
     clock += 60_000
-    // The client sends its own X-Forwarded-For; nginx appends the address it saw.
     for (let i = 0; i < 10; i++) {
-      const res = await login('10.10.10.11', `via-proxy-${i}`, 'x', `1.2.3.${i}, 198.51.100.7`)
+      const res = await login('10.10.10.11', `via-proxy-${i}`, 'x', { xff: `1.2.3.${i}, 198.51.100.7`, realIp: '198.51.100.7' })
       expect(res.status).toBe(401)
     }
-    await expect429(await login('10.10.10.11', 'via-proxy-10', 'x', '9.9.9.9, 198.51.100.7'), 10)
+    await expect429(await login('10.10.10.11', 'via-proxy-10', 'x', { xff: '9.9.9.9, 198.51.100.7', realIp: '198.51.100.7' }), 10)
     // Another client through the same proxy has its own bucket.
-    expect((await login('10.10.10.11', 'via-proxy-11', 'x', '198.51.100.8')).status).toBe(401)
+    expect((await login('10.10.10.11', 'via-proxy-11', 'x', { xff: '198.51.100.8', realIp: '198.51.100.8' })).status).toBe(401)
   })
 
-  it('hops written by our own proxies are skipped', async () => {
+  it('without X-Real-IP: the right-most X-Forwarded-For entry, never one the client put before it', async () => {
     clock += 60_000
     for (let i = 0; i < 10; i++) {
-      expect((await login('10.244.3.17', `chain-${i}`, 'x', '198.51.100.9, 10.10.1.5')).status).toBe(401)
+      expect((await login('10.0.3.17', `xff-${i}`, 'x', { xff: `203.0.113.${i}, 198.51.100.9` })).status).toBe(401)
     }
-    await expect429(await login('10.244.3.17', 'chain-10', 'x', '198.51.100.9, 10.10.7.7, 10.244.0.1'), 10)
+    await expect429(await login('10.0.3.17', 'xff-10', 'x', { xff: '203.0.113.99, 198.51.100.9' }), 10)
   })
 
-  it('an untrusted socket’s X-Forwarded-For is ignored: a client cannot pick its own bucket', async () => {
+  it('a client inside the trusted range is keyed on its own address, not on what it wrote', async () => {
+    clock += 60_000
+    // A client on the 10.x network: the entry nginx appended is itself in TRUSTED_PROXIES.
+    for (let i = 0; i < 10; i++) {
+      expect((await login('10.10.10.11', `inside-${i}`, 'x', { xff: `198.51.100.${150 + i}, 10.20.30.40` })).status).toBe(401)
+    }
+    await expect429(await login('10.10.10.11', 'inside-10', 'x', { xff: '198.51.100.250, 10.20.30.40' }), 10)
+  })
+
+  it('an untrusted socket’s X-Forwarded-For and X-Real-IP are ignored: a client cannot pick its bucket', async () => {
     clock += 60_000
     for (let i = 0; i < 10; i++) {
-      expect((await login('203.0.113.50', `spoof-${i}`, 'x', `198.51.100.${100 + i}`)).status).toBe(401)
+      const forged = `198.51.100.${100 + i}`
+      expect((await login('203.0.113.50', `spoof-${i}`, 'x', { xff: forged, realIp: forged })).status).toBe(401)
     }
-    await expect429(await login('203.0.113.50', 'spoof-10', 'x', '198.51.100.200'), 10)
+    await expect429(await login('203.0.113.50', 'spoof-10', 'x', { xff: '198.51.100.200', realIp: '198.51.100.201' }), 10)
+  })
+
+  it('a trusted socket whose headers name no address is the proxy’s own bucket', async () => {
+    clock += 60_000
+    for (let i = 0; i < 10; i++) {
+      expect((await login('10.1.1.1', `garbled-${i}`, 'x', { xff: `nonsense-${i}`, realIp: `junk-${i}` })).status).toBe(401)
+    }
+    await expect429(await login('10.1.1.1', 'garbled-10', 'x'), 10)
   })
 
   it('an IPv4 client on a dual-stack socket is the same client', async () => {

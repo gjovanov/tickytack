@@ -2,17 +2,21 @@
  * Who is on the other end of a request, for the rate limiter.
  *
  * The key is the SOCKET address, the one thing a client cannot choose, unless the socket belongs
- * to a proxy listed in `TRUSTED_PROXIES`. Then the client is the right-most hop of
- * `X-Forwarded-For` that is NOT a trusted proxy: every trusted proxy appends the address it saw,
- * so the hops to the right of that one were written by our own proxies and the hops to its left
- * by whoever sent the request (anything at all). The left-most hop, which most code reads, is the
- * one a client forges.
+ * to a proxy listed in `TRUSTED_PROXIES`. Then it is the address that proxy says it saw:
+ * `X-Real-IP`, else the RIGHT-most `X-Forwarded-For` entry. In production one proxy writes them,
+ * nginx (`X-Real-IP $remote_addr` replaces whatever the client sent; `$proxy_add_x_forwarded_for`
+ * appends to it), in front of a NodePort whose SNAT makes every socket a 10.x node address.
+ * Everything left of the last `X-Forwarded-For` entry is the client's own text: the left-most
+ * entry, which most code reads, is the one a client forges.
+ *
+ * ⚠ Never further left than the right-most entry, even when it is itself inside
+ * `TRUSTED_PROXIES`: a client on the 10.x network would have its own address skipped, and be
+ * keyed on whatever it wrote before it.
  *
  * `TRUSTED_PROXIES` is a comma-separated list of CIDRs or single addresses, IPv4 or IPv6, e.g.
- * `10.10.0.0/16,10.244.0.0/16`. Unset or empty: no proxy is trusted and `X-Forwarded-For` is
- * ignored. Behind a proxy that means every client shares the proxy's bucket, so production must
- * set it (`createApp` warns when it is unset in production). A malformed entry is a startup error,
- * never a silently narrower list.
+ * `10.0.0.0/8`. Unset or empty: no proxy is trusted, and both headers are ignored. Behind a proxy
+ * that means every client shares the proxy's bucket, so production must set it (`index.ts` warns
+ * when it is unset). A malformed entry is a startup error, never a silently narrower list.
  *
  * Bun hands the socket address to `Bun.serve`'s `fetch` (`server.requestIP`), not to the app:
  * `index.ts` records it here, per Request object, before routing.
@@ -146,7 +150,7 @@ export function parseTrustedProxies(spec: string | null | undefined): TrustedPro
   }
 }
 
-/** The longest key a client can make us store, from an unparsable hop. */
+/** The longest key stored for a socket address that does not parse. */
 const MAX_OPAQUE_KEY = 64
 
 /**
@@ -159,16 +163,13 @@ export function clientAddress(request: Request, trusted: TrustedProxies): string
   if (!peer) return 'unknown'
   if (trusted.size === 0 || !trusted.contains(peer)) return peer
 
-  const hops = (request.headers.get('x-forwarded-for') ?? '')
+  const real = normalizeAddress(request.headers.get('x-real-ip'))
+  if (real) return real
+  const last = (request.headers.get('x-forwarded-for') ?? '')
     .split(',')
     .map((h) => h.trim())
     .filter(Boolean)
-  for (let i = hops.length - 1; i >= 0; i--) {
-    const hop = normalizeAddress(hops[i])
-    // Not an address: no proxy of ours wrote it, so it is the client's own text. Still a key.
-    if (!hop) return `opaque:${hops[i].slice(0, MAX_OPAQUE_KEY)}`
-    if (!trusted.contains(hop)) return hop
-  }
-  // Every hop is one of our proxies (or there are none): the left-most one is as far as we can see.
-  return hops.length ? (normalizeAddress(hops[0]) as string) : peer
+    .pop()
+  // Neither header, or not an address in it: not what our proxy writes. The proxy's own bucket.
+  return normalizeAddress(last) ?? peer
 }
