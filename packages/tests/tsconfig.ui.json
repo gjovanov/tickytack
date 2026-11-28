@@ -1,0 +1,10 @@
+{
+  // The unit tests of the web app's own modules: browser code (DOM types) that Bun's test runner
+  // loads. Kept out of the root config, whose server code has no DOM.
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"]
+  },
+  "include": ["unit/ui-*.test.ts", "unit/spa-paths.test.ts"],
+  "exclude": []
+}

@@ -4,7 +4,6 @@
   "type": "module",
   "dependencies": {
     "exceljs": "^4.4.0",
-    "md-to-pdf": "^5.2.5",
-    "services": "workspace:*"
+    "md-to-pdf": "^5.2.5"
   }
 }

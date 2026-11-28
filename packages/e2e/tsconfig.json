@@ -1,0 +1,10 @@
+{
+  // The end-to-end suite: Playwright specs (Node), their `page.evaluate` callbacks (run in the
+  // browser: DOM), and the seeding scripts Bun runs (global-setup.ts, run-tests.ts).
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"]
+  },
+  "include": ["**/*.ts"],
+  "exclude": ["node_modules", "test-results", "playwright-report", "blob-report"]
+}

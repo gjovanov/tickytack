@@ -19,8 +19,5 @@
     "services": "workspace:*",
     "reporting": "workspace:*"
   },
-  "devDependencies": {
-    "bun-types": "latest"
-  },
   "module": "src/index.ts"
 }

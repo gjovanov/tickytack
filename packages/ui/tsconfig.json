@@ -1,0 +1,14 @@
+{
+  // The web app as Vite builds it for the browser: the .ts and .js modules (plain tsc does not read
+  // .vue files). `@/` is Vite's alias for src (vite.config.js).
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["ESNext", "DOM"],
+    "types": ["vite/client"],
+    "paths": {
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src"],
+  "exclude": []
+}

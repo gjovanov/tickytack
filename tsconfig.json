@@ -1,6 +1,11 @@
 {
+  // The code Bun runs: the API and its packages, the unit and integration tests, the scripts.
+  // The web app (packages/ui) and the end-to-end suite (packages/e2e) have their own configs, and so
+  // do the unit tests that load the web app's browser modules (packages/tests/tsconfig.ui.json).
+  // `bun run typecheck` checks all four.
   "compilerOptions": {
     "lib": ["ESNext"],
+    "types": ["bun"],
     "target": "ESNext",
     "module": "ESNext",
     "moduleDetection": "force",
@@ -14,5 +19,13 @@
     "strict": true,
     "noFallthroughCasesInSwitch": true,
     "forceConsistentCasingInFileNames": true
-  }
+  },
+  "exclude": [
+    "**/node_modules",
+    "**/dist",
+    "packages/ui",
+    "packages/e2e",
+    "packages/tests/unit/ui-*.test.ts",
+    "packages/tests/unit/spa-paths.test.ts"
+  ]
 }
