@@ -103,3 +103,25 @@ describe('The org, as its members see it', () => {
     expect(seen.one.plan).toBe('free')
   })
 })
+
+describe('The org’s settings', () => {
+  // A change was written as `settings` whole: the setting it did not name was dropped from the
+  // stored org, and read back as its default.
+  it('a change keeps the settings it does not name', async () => {
+    await Org.updateOne({ _id: free._id }, { $set: { settings: { weekStartsOn: 0, workingHoursPerDay: 8 } } })
+    const stored = async () => (await Org.findById(free._id).lean().exec())?.settings
+
+    const hours = await call('PUT', `/api/org/${free._id}`, { token: freeAdmin, body: { settings: { workingHoursPerDay: 7.5 } } })
+    expect(hours.status).toBe(200)
+    expect(await hours.json()).toMatchObject({ settings: { weekStartsOn: 0, workingHoursPerDay: 7.5 } })
+    expect(await stored()).toEqual({ weekStartsOn: 0, workingHoursPerDay: 7.5 })
+
+    const week = await call('PUT', `/api/org/${free._id}`, { token: freeAdmin, body: { settings: { weekStartsOn: 1 } } })
+    expect(week.status).toBe(200)
+    expect(await stored()).toEqual({ weekStartsOn: 1, workingHoursPerDay: 7.5 })
+
+    const renamed = await call('PUT', `/api/org/${free._id}`, { token: freeAdmin, body: { name: 'Free View' } })
+    expect(renamed.status).toBe(200)
+    expect(await stored()).toEqual({ weekStartsOn: 1, workingHoursPerDay: 7.5 })
+  })
+})

@@ -64,7 +64,7 @@ export const orgController = controller('/org')
       if (!user) throw new UnauthorizedError()
       // 403 (`policy/roles.ts`), never a 401 that would sign the tab out.
       assertMayManageOrg(user)
-      const org = await orgDao.update(orgId, body)
+      const org = await orgDao.updateDetails(orgId, body)
       if (!org) throw new NotFoundError('Organization not found')
       return orgView(org, user.role)
     },
