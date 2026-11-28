@@ -1,4 +1,4 @@
-import { inviteFromQuery } from '@/services/invite-link'
+import { inviteFromQuery } from '../services/invite-link'
 
 export const routes = [
   {

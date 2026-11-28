@@ -7,38 +7,10 @@ import logger from 'services/src/logger/logger'
 
 import { createApp } from './app'
 import { normalizeAddress, registerSocketAddress } from './client-address'
+import { SPA_PATHS } from './spa-paths'
 
 const port = process.env.PORT ?? 3001
 const hostname = process.env.HOST || 'localhost'
-
-// SPA paths that should serve index.html
-const spaPaths = [
-  '/',
-  '/landing',
-  '/auth/login',
-  '/auth/register',
-  '/auth/oauth-callback',
-  '/auth/activate',
-  '/auth/forgot-password',
-  '/auth/set-password',
-  '/orgs',
-  '/invite/:code',
-  '/timesheet',
-  '/admin',
-  '/admin/orgs',
-  '/admin/projects',
-  '/admin/tickets',
-  '/admin/users',
-  '/admin/invites',
-  '/admin/billing',
-  '/export',
-  '/import',
-  '/admin/jira',
-  '/privacy',
-  '/terms',
-  '/data-deletion',
-  '/deletion-status',
-]
 
 // Connect to MongoDB
 await connectDB()
@@ -75,8 +47,8 @@ const app = api
     }),
   )
 
-// SPA route fallback
-for (const path of spaPaths) {
+// The web app's pages, answered with index.html (`spa-paths.ts`).
+for (const path of SPA_PATHS) {
   app.get(path, () => Bun.file('../ui/dist/index.html'))
 }
 
