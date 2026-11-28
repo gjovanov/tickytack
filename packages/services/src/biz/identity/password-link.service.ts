@@ -4,7 +4,7 @@ import { Identity, IdentityToken, User, type IIdentity } from 'db/src/models'
 import logger from '../../logger/logger'
 import { sendEmail } from '../email.service'
 import { normalizeEmail } from './email'
-import { IdentityError } from './identity.service'
+import { claimableByAddress, IdentityError } from './identity.service'
 import { pickLocale, setPasswordEmail, type EmailLocale } from './password-link-email'
 import { revokeFamiliesOf } from './refresh-session.service'
 
@@ -73,14 +73,20 @@ async function issueAndSend(identity: Pick<IIdentity, '_id' | 'email' | 'firstNa
 }
 
 /**
- * "Forgot password?": a link to the person with this address, if there is one and they are
- * active; otherwise nothing, silently. The caller answers `FORGOT_ANSWER` either way.
+ * "Forgot password?": a link to the person with this address, if there is one, they are active,
+ * and the address may be taken for them (`claimableByAddress`); otherwise nothing, silently, at the
+ * same cost (one lookup; the email goes out in the background). The caller answers
+ * `FORGOT_ANSWER` either way.
+ *
+ * ⚠ A person founded by a provider sign-in on an address nobody verified gets no link here:
+ * reading that inbox proves nothing about them. Signed in, they can ask for one ("Set a password",
+ * `sendPasswordLink`): the session proves the person, and the link then proves the address.
  */
 export async function requestPasswordLink(email: unknown, opts: { locale?: unknown; acceptLanguage?: string | null } = {}) {
   const address = typeof email === 'string' ? normalizeEmail(email) : ''
   // `+password` only to say "reset" rather than "set" in the email.
   const identity = address ? await Identity.findOne({ email: address }).select('+password').exec() : null
-  if (!identity || !identity.isActive) return
+  if (!identity || !identity.isActive || !claimableByAddress(identity)) return
   inBackground(issueAndSend(identity, pickLocale(opts.locale, opts.acceptLanguage)))
 }
 

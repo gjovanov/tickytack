@@ -163,6 +163,17 @@ export async function emailInUse(
   return !!(await User.exists(userFilter).collation(ANY_CASE).exec())
 }
 
+/**
+ * May whoever proves this person's address be taken for them: a provider sign-in whose email the
+ * provider verified, or a "Forgot password?" link read in that inbox? Not when the person was
+ * founded by a provider sign-in on an address nobody verified (a Microsoft or Facebook account
+ * joining through an invite): they sign in with the provider, and the address was only a claim.
+ * Matching them by it would hand the real owner of the address an account someone else also signs
+ * in to, and the reverse.
+ */
+export const claimableByAddress = (identity: Pick<IIdentity, 'emailVerified' | 'oauthProviders'>): boolean =>
+  identity.emailVerified || !(identity.oauthProviders ?? []).some((l) => l.verified)
+
 /** Users of this address that the migration has not linked yet. */
 export async function hasUnlinkedUsers(email: string): Promise<boolean> {
   return !!(await User.exists({ email: normalizeEmail(email), identityId: { $exists: false } }).collation(ANY_CASE).exec())

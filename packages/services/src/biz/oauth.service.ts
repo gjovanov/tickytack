@@ -4,7 +4,14 @@ import { Org } from 'db/src/models/org.model'
 import { Identity, type IIdentity } from 'db/src/models/identity.model'
 import { inviteDao } from '../dao/invite.dao'
 import { normalizeEmail } from './identity/email'
-import { createIdentity, discardIdentity, hasUnlinkedUsers, IdentityError, linkProviderToIdentity } from './identity/identity.service'
+import {
+  claimableByAddress,
+  createIdentity,
+  discardIdentity,
+  hasUnlinkedUsers,
+  IdentityError,
+  linkProviderToIdentity,
+} from './identity/identity.service'
 import { createMembership, credentialRefusalSigningInWith } from './identity/account.service'
 import { landInOrg, type LoginResult } from './identity/login.service'
 import { invitedRole } from './policy/invites'
@@ -298,14 +305,8 @@ export async function fetchUserInfo(provider: string, accessToken: string): Prom
 
 // ── Who a provider sign-in proves ────────────────────────────────────────────────────────────
 
-/**
- * May a sign-in whose email the provider verified be matched to this person by that address?
- * Not when the person was founded by a provider sign-in on an address nobody verified (a
- * Microsoft or Facebook account joining through an invite): matching them by address would hand
- * the real owner of the address an account someone else also signs in to, and the reverse.
- */
-const claimableByAddress = (identity: IIdentity) =>
-  identity.emailVerified || !(identity.oauthProviders ?? []).some((l) => l.verified)
+// Whether a verified address names a person at all is `claimableByAddress` (identity.service.ts),
+// the same rule "Forgot password?" follows.
 
 const sameLink = (provider: string, providerId: string) => (l: { provider: string; providerId: string }) =>
   l.provider === provider && l.providerId === providerId

@@ -102,6 +102,40 @@ describe('forgot password', () => {
     expect(sent.slice(since).map((m) => m.to)).toEqual(['nia@link.test', 'nia@link.test'])
   })
 
+  it('no link for a person a provider sign-in founded on an address nobody verified', async () => {
+    // A Microsoft account that joined through an invite: it signs in with Microsoft, and the
+    // address was only what Microsoft said. Whoever reads that inbox is not shown to be them.
+    const pia = await makePerson('pia@link.test', null, {
+      emailVerified: false,
+      oauthProviders: [{ provider: 'microsoft', providerId: 'ms-pia', verified: true, linkedAt: new Date() }],
+    })
+    await makeMember(pia, vega, { username: 'pia' })
+    const since = sent.length
+    const nobody = await forgot('nobody-at-all@link.test')
+    const res = await forgot('pia@link.test')
+    // The same answer as for an address nobody has, and nothing sent or stored.
+    expect(res.status).toBe(202)
+    expect(await res.json()).toEqual(await nobody.json())
+    expect(await mailTo('pia@link.test', since)).toEqual([])
+    expect(await IdentityToken.countDocuments({ identityId: pia._id })).toBe(0)
+  })
+
+  it('a link for a person whose address is verified, or who has no provider sign-in', async () => {
+    const rea = await makePerson('rea@link.test', null, {
+      emailVerified: true,
+      oauthProviders: [{ provider: 'microsoft', providerId: 'ms-rea', verified: true, linkedAt: new Date() }],
+    })
+    await makeMember(rea, vega, { username: 'rea' })
+    // Founded with a password; the address not verified yet (the activation link not used).
+    const sam = await makePerson('sam@link.test', 'sam-pass-1', { emailVerified: false })
+    await makeMember(sam, vega, { username: 'sam' })
+    const since = sent.length
+    expect((await forgot('rea@link.test')).status).toBe(202)
+    expect((await forgot('sam@link.test')).status).toBe(202)
+    expect(await mailTo('rea@link.test', since)).toHaveLength(1)
+    expect(await mailTo('sam@link.test', since)).toHaveLength(1)
+  })
+
   it('the link: in the fragment, a 32-byte token, only its hash stored, 60 minutes, newest only', async () => {
     const since = sent.length
     await forgot('nia@link.test')
@@ -264,6 +298,29 @@ describe('“Set a password” in the account menu', () => {
     const signIn = (await (await login('ola@link.test', 'ola-own-pass')).json()) as any
     const after = (await (await call('GET', '/api/auth/me', { token: signIn.token })).json()) as any
     expect(after.account).toMatchObject({ hasPassword: true, hasOwnCredential: true })
+  })
+
+  it('for a person "Forgot password?" sends nothing to: signed in, they get one, and it proves the address', async () => {
+    const una = await makePerson('una@link.test', null, {
+      emailVerified: false,
+      oauthProviders: [{ provider: 'microsoft', providerId: 'ms-una', verified: true, linkedAt: new Date() }],
+    })
+    const unaVega = await makeMember(una, vega, { username: 'una' })
+    const since = sent.length
+    await forgot('una@link.test')
+    expect(await mailTo('una@link.test', since)).toEqual([])
+
+    // The session proves the person.
+    const token = await sign(sessionClaims(unaVega, una._id))
+    const res = await call('POST', '/api/auth/password/link', { token, body: {} })
+    expect(res.status).toBe(202)
+    const [mail] = await mailTo('una@link.test', since)
+    // And the link, used, proves the address: from now on the address names them.
+    expect((await setPassword(linkIn(mail).token, 'una-own-pass')).status).toBe(200)
+    expect((await Identity.findById(una._id).lean())!.emailVerified).toBe(true)
+    const later = sent.length
+    await forgot('una@link.test')
+    expect(await mailTo('una@link.test', later)).toHaveLength(1)
   })
 
   it('needs a person; no session is 401', async () => {
