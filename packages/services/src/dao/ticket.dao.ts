@@ -1,5 +1,13 @@
-import { Ticket, type ITicket } from 'db/src/models'
-import { BaseDao } from './base.dao'
+import type { Types } from 'mongoose'
+import { Ticket, type IProject, type ITicket } from 'db/src/models'
+import { BaseDao, type RecordInput } from './base.dao'
+
+/** A ticket as the search lists it (`searchByKey`): a plain object, with its project's name, key and colour. */
+export type TicketSearchHit = Pick<ITicket, 'key' | 'summary' | 'status' | 'priority'> & {
+  _id: Types.ObjectId
+  /** Null when the project is gone. */
+  projectId: (Pick<IProject, 'name' | 'key' | 'color'> & { _id: Types.ObjectId }) | null
+}
 
 class TicketDao extends BaseDao<ITicket> {
   constructor() {
@@ -42,14 +50,15 @@ class TicketDao extends BaseDao<ITicket> {
         upsert: true,
       },
     }))
-    const result = await this.model.bulkWrite(ops)
+    // `orgId` as a string: Mongoose casts a bulk write's filters and updates to the schema.
+    const result = await this.model.bulkWrite<RecordInput<ITicket>>(ops)
     return {
       upsertedCount: result.upsertedCount,
       modifiedCount: result.modifiedCount,
     }
   }
 
-  async searchByKey(orgId: string, query: string): Promise<ITicket[]> {
+  async searchByKey(orgId: string, query: string): Promise<TicketSearchHit[]> {
     const filter: Record<string, unknown> = { orgId }
     if (query) {
       filter.$or = [
@@ -63,7 +72,8 @@ class TicketDao extends BaseDao<ITicket> {
       .populate('projectId', 'name key color')
       .sort({ key: 1 })
       .limit(20)
-      .lean()
+      // What the select and the populate leave, which Mongoose cannot read from their strings.
+      .lean<TicketSearchHit[]>()
       .exec()
   }
 }

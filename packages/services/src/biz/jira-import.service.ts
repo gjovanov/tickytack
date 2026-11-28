@@ -83,7 +83,7 @@ export async function importJiraProjects(
 
     const existing = await projectDao.findByKeyAndOrg(key, orgId)
     if (existing) {
-      await projectDao.update(existing._id as string, {
+      await projectDao.update(existing._id, {
         name: jiraProject.name,
         description: jiraProject.description || undefined,
         source: 'jira',
@@ -204,7 +204,7 @@ async function importSingleIssue(
   if (existing) {
     // Don't overwrite reporterId on update
     delete ticketData.reporterId
-    ticket = await ticketDao.update(existing._id as string, ticketData)
+    ticket = await ticketDao.update(existing._id, ticketData)
   } else {
     ticket = await ticketDao.create(ticketData as any)
   }
@@ -256,7 +256,7 @@ export async function importProjectsFromJson(
     try {
       const existing = await projectDao.findByKeyAndOrg(proj.key, orgId)
       if (existing) {
-        await projectDao.update(existing._id as string, {
+        await projectDao.update(existing._id, {
           name: proj.name,
           description: proj.description || undefined,
           source: 'jira',
@@ -337,7 +337,7 @@ export async function importIssuesFromJson(
       const existing = await ticketDao.findByKeyAndOrg(issue.key, orgId)
       if (existing) {
         delete ticketData.reporterId
-        await ticketDao.update(existing._id as string, ticketData)
+        await ticketDao.update(existing._id, ticketData)
         result.updated++
       } else {
         await ticketDao.create(ticketData as any)

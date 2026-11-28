@@ -38,10 +38,12 @@ const columnHeaders: Record<string, Record<string, string>> = {
 
 export async function generateTimesheetPDF(
   entries: Array<{
-    _id?: string
+    /** The entry's id, of whatever type: as text, it keys `descriptionOverrides`. */
+    _id?: unknown
     date: Date | string
-    projectId?: { name: string; key: string }
-    ticketId?: { key: string; summary: string }
+    /** Read in; null when the project (or ticket) is gone. */
+    projectId?: { name: string; key: string } | null
+    ticketId?: { key: string; summary: string } | null
     startTime: string
     endTime: string
     durationMinutes: number

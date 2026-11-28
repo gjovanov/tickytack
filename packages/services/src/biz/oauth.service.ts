@@ -418,7 +418,7 @@ export async function getOrCreateUser(
   let isNew = false
 
   // 1. This org's member holding the provider account on its own record.
-  let user = await User.findOne({ orgId: org._id, oauthProviders: { $elemMatch: { provider, providerId } } })
+  let user: IUser | null = await User.findOne({ orgId: org._id, oauthProviders: { $elemMatch: { provider, providerId } } })
   if (user) {
     if (!user.isActive) throw noAccess('deactivated')
     const identity = user.identityId ? await Identity.findById(user.identityId).exec() : null

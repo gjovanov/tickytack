@@ -80,7 +80,7 @@ const server = Bun.serve({
     let routed = request
     if (!url.pathname.endsWith('/') && !url.pathname.includes('.')) {
       url.pathname += '/'
-      routed = new Request(url, request)
+      routed = new Request(url.href, request)
     }
     registerSocketAddress(routed, address)
     return app.fetch(routed)

@@ -1,6 +1,6 @@
 import { t } from 'elysia'
 import { controller } from '../controller'
-import { TICKET_PRIORITIES, TICKET_STATUSES } from 'db/src/models'
+import { TICKET_PRIORITIES, TICKET_STATUSES, type TicketPriority, type TicketStatus } from 'db/src/models'
 import { ticketDao, projectDao, isObjectId } from 'services/src/dao'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
@@ -18,7 +18,9 @@ const inProject = (projectId: string) => ({ projectId: isObjectId(projectId) ? p
  * Elysia drops an optional value that fails one instead of refusing it, so a typo answered 200
  * and changed nothing.
  */
-function assertTicketFields(body: { status?: string; priority?: string }): void {
+function assertTicketFields<B extends { status?: string; priority?: string }>(
+  body: B,
+): asserts body is B & { status?: TicketStatus; priority?: TicketPriority } {
   const known = (list: readonly string[], value?: string) => value === undefined || list.includes(value)
   if (!known(TICKET_STATUSES, body.status)) {
     throw new BadRequestError(`Unknown status "${body.status}". A ticket's status is one of: ${TICKET_STATUSES.join(', ')}.`)

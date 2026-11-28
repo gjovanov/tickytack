@@ -1,6 +1,16 @@
 import { mongoose } from 'db/src/connection'
-import { TimeEntry, type ITimeEntry } from 'db/src/models'
+import { TimeEntry, type IProject, type ITicket, type ITimeEntry, type IUser } from 'db/src/models'
 import { BaseDao } from './base.dao'
+
+/**
+ * A time entry with its person, ticket and project read in (`findByOrgAndDateRange`), each with the
+ * fields selected; null when that record is gone.
+ */
+export type PopulatedTimeEntry = Omit<ITimeEntry, 'userId' | 'ticketId' | 'projectId'> & {
+  userId: Pick<IUser, 'firstName' | 'lastName' | 'email'> | null
+  ticketId: Pick<ITicket, 'key' | 'summary'> | null
+  projectId: Pick<IProject, 'name' | 'key' | 'color'> | null
+}
 
 export interface TimeEntrySummary {
   date: string
@@ -36,7 +46,7 @@ class TimeEntryDao extends BaseDao<ITimeEntry> {
     startDate: Date,
     endDate: Date,
     userId?: string,
-  ): Promise<ITimeEntry[]> {
+  ): Promise<PopulatedTimeEntry[]> {
     const filter: Record<string, unknown> = {
       orgId,
       date: { $gte: startDate, $lte: endDate },
@@ -44,9 +54,9 @@ class TimeEntryDao extends BaseDao<ITimeEntry> {
     if (userId) filter.userId = userId
     return this.model
       .find(filter)
-      .populate('userId', 'firstName lastName email')
-      .populate('ticketId', 'key summary')
-      .populate('projectId', 'name key color')
+      .populate<Pick<PopulatedTimeEntry, 'userId'>>('userId', 'firstName lastName email')
+      .populate<Pick<PopulatedTimeEntry, 'ticketId'>>('ticketId', 'key summary')
+      .populate<Pick<PopulatedTimeEntry, 'projectId'>>('projectId', 'name key color')
       .sort({ date: 1, startTime: 1 })
       .exec()
   }

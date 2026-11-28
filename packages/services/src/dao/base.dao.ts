@@ -7,6 +7,14 @@ export interface PaginatedResult<T> {
   pageSize: number
 }
 
+/**
+ * A record's fields as a write takes them: a reference may be its id as a string, which Mongoose
+ * casts to the ObjectId the record holds (a string that is no id fails the cast).
+ */
+export type RecordInput<T> = {
+  [K in keyof T]?: NonNullable<T[K]> extends Types.ObjectId ? T[K] | string : T[K]
+}
+
 const OBJECT_ID = /^[a-f0-9]{24}$/i
 /** A 24-hex id, as a string or an ObjectId. Anything else names no record. */
 export const isObjectId = (v: unknown): boolean => OBJECT_ID.test(String(v ?? ''))
@@ -32,13 +40,13 @@ export class BaseDao<T extends Document> {
     return { data, total, page, pageSize }
   }
 
-  async create(data: Partial<T>): Promise<T> {
+  async create(data: RecordInput<T>): Promise<T> {
     return this.model.create(data) as Promise<T>
   }
 
   async update(
     id: string | Types.ObjectId,
-    data: Partial<T>,
+    data: RecordInput<T>,
   ): Promise<T | null> {
     return this.model
       .findByIdAndUpdate(id, { $set: data }, { new: true })

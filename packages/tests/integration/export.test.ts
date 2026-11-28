@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'bun:test'
-import ExcelJS from 'exceljs'
 import { generateTimesheetXLSX } from 'reporting/excel/timesheet.excel'
+import { loadWorkbook } from 'reporting/excel/workbook'
 
 const sampleEntries = [
   {
@@ -122,8 +122,7 @@ describe('Excel Export', () => {
     const buffer = await generateTimesheetXLSX(sampleEntries, defaultOptions)
     expect(buffer).toBeDefined()
 
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(buffer!)
+    const workbook = await loadWorkbook(buffer!)
 
     const worksheet = workbook.getWorksheet('Timesheet')!
 
@@ -161,8 +160,7 @@ describe('Excel Export', () => {
     const buffer = await generateTimesheetXLSX(sampleEntries, defaultOptions, overrides)
     expect(buffer).toBeDefined()
 
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(buffer!)
+    const workbook = await loadWorkbook(buffer!)
 
     const worksheet = workbook.getWorksheet('Timesheet')!
 
@@ -179,8 +177,7 @@ describe('Excel Export', () => {
     const buffer = await generateTimesheetXLSX(sampleEntries, defaultOptions)
     expect(buffer).toBeDefined()
 
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(buffer!)
+    const workbook = await loadWorkbook(buffer!)
 
     const worksheet = workbook.getWorksheet('Timesheet')!
 
@@ -205,8 +202,7 @@ describe('Excel Export', () => {
     const buffer = await generateTimesheetXLSX(sampleEntries, defaultOptions)
     expect(buffer).toBeDefined()
 
-    const workbook = new ExcelJS.Workbook()
-    await workbook.xlsx.load(buffer!)
+    const workbook = await loadWorkbook(buffer!)
 
     const worksheet = workbook.getWorksheet('Timesheet')!
     const headerRow = worksheet.getRow(4)

@@ -1,4 +1,5 @@
-import ExcelJS from 'exceljs'
+import type ExcelJS from 'exceljs'
+import { loadWorkbook } from './workbook'
 
 export interface ParsedTimesheetEntry {
   row: number
@@ -64,8 +65,7 @@ function getCellNumberValue(cell: ExcelJS.Cell): number {
 export async function parseTimesheetXLSX(
   buffer: Buffer,
 ): Promise<ParsedTimesheet> {
-  const workbook = new ExcelJS.Workbook()
-  await workbook.xlsx.load(buffer)
+  const workbook = await loadWorkbook(buffer)
 
   const worksheet = workbook.worksheets[0]
   if (!worksheet) throw new Error('No worksheet found in the Excel file')
