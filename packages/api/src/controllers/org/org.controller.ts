@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { orgDao } from 'services/src/dao'
 import { createOrgForPerson } from 'services/src/biz/identity/account.service'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
@@ -14,7 +15,7 @@ import type { Person } from '../../types'
  * so this manages the org the caller is signed in to; the caller's other orgs are in the org menu
  * (`GET /auth/orgs`) and are managed after switching to them.
  */
-export const orgController = new Elysia({ prefix: '/org' })
+export const orgController = controller('/org')
   // The org of this session, as a list (the admin page's table). As its members see it: the
   // subscription is the billing admins' (`org-view.ts`).
   .get('/', async ({ user }) => {

@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { timeEntryDao, ticketDao } from 'services/src/dao'
 import { entriesOwner, entryScope } from 'services/src/biz/policy/records'
 import BadRequestError from '../../errors/BadRequestError'
@@ -10,9 +11,7 @@ import UnauthorizedError from '../../errors/UnauthorizedError'
  * managers and admins every entry in the org. An entry out of reach is 404, and a listing of
  * someone else's entries is empty, exactly as if there were none.
  */
-export const timeentryController = new Elysia({
-  prefix: '/org/:orgId/timeentry',
-})
+export const timeentryController = controller('/org/:orgId/timeentry')
   .get('/', async ({ params: { orgId }, query, user }) => {
     if (!user) throw new UnauthorizedError()
 

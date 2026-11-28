@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia'
+import { controller } from '../controller'
 import type { ISession } from 'db/src/models'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
 import { landingForRefresh } from 'services/src/biz/identity/login.service'
@@ -62,7 +62,7 @@ async function endFamily(ctx: AnswerContext, family: string, reason: 'reuse' | '
   clearRefreshCookie(ctx.cookie)
 }
 
-export const sessionController = new Elysia({ prefix: '/auth' })
+export const sessionController = controller('/auth')
   /**
    * Renew this tab's access token. In order:
    *   1. the cookie names a live family, as its current token or the one just replaced;

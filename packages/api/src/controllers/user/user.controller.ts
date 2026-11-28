@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import type { IUser } from 'db/src/models'
 import { userDao } from 'services/src/dao'
 import {
@@ -79,7 +80,7 @@ const DUPLICATE = 'User with this email or username already exists'
  * A change applies to the member's very next request: a role, a membership switched off or
  * deleted. A password set here ends their sessions everywhere, as a set-password link does.
  */
-export const userController = new Elysia({ prefix: '/org/:orgId/user' })
+export const userController = controller('/org/:orgId/user')
   .get('/', async ({ params: { orgId } }) => {
     return userDao.findByOrgId(orgId)
   })

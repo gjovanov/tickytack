@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { inviteDao, orgDao, userDao } from 'services/src/dao'
 import { joinOrgByInvite } from 'services/src/biz/identity/account.service'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
@@ -21,7 +22,7 @@ import type { Person } from '../../types'
  */
 const byCode = { body: t.Object({ code: t.String({ minLength: 1, maxLength: 200 }) }) }
 
-export const inviteController = new Elysia()
+export const inviteController = controller()
   // Public: what an invitation is, by its code.
   .post(
     '/invite/lookup',

@@ -1,13 +1,12 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import BadRequestError from '../../errors/BadRequestError'
 import { parseTimesheetXLSX } from 'reporting/excel/timesheet-import.excel'
 import { importTimeEntries } from 'services/src/biz/timeentry-import.service'
 import { timeEntryDao } from 'services/src/dao'
 
-export const importController = new Elysia({
-  prefix: '/org/:orgId/import',
-})
+export const importController = controller('/org/:orgId/import')
   .post(
     '/excel/preview',
     async ({ params: { orgId }, body, user }) => {

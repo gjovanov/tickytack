@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { randomBytes, timingSafeEqual } from 'crypto'
 import {
   buildAuthUrl,
@@ -52,7 +53,7 @@ function nonceMatches(a: unknown, b: unknown): boolean {
 /** Back to the login page with a reason code. The page maps it to a fixed message. */
 const refuse = (reason: string) => Response.redirect(`${config.oauth.frontendUrl}/auth/login?error=${reason}`, 302)
 
-export const oauthController = new Elysia({ prefix: '/oauth' })
+export const oauthController = controller('/oauth')
   /**
    * The invite a sign-up with a provider joins with, put in this browser just before the web app
    * starts the flow with `invite=1`: an httpOnly cookie the callback reads, so the code is in no

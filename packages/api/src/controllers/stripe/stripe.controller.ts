@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { stripeService } from 'services/src/biz/stripe.service'
 import { assertMayManageBilling } from 'services/src/biz/policy/roles'
 import UnauthorizedError from '../../errors/UnauthorizedError'
@@ -6,7 +7,7 @@ import UnauthorizedError from '../../errors/UnauthorizedError'
 // AuthService is registered at app level in index.ts, so we reference the derived user.
 // Changing the plan asks the shared policy (`policy/roles.ts`): a refusal is 403 `not_allowed`, as
 // everywhere else, never a 401 that would sign the tab out.
-export const stripeController = new Elysia({ prefix: '/stripe' })
+export const stripeController = controller('/stripe')
   .get('/plans', async () => {
     return { plans: stripeService.getPlans() }
   })

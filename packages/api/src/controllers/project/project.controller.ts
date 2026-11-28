@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { projectDao } from 'services/src/dao'
 import { assertMayDeleteProjects, assertMayEditProjects } from 'services/src/biz/policy/roles'
 import BadRequestError from '../../errors/BadRequestError'
@@ -11,9 +12,7 @@ import { requireMember } from '../members'
  * Projects are shared by everyone in the org. Admins and managers create and edit them, admins
  * delete them (`policy/roles.ts`); a refusal is 403, never a 401 that would sign the tab out.
  */
-export const projectController = new Elysia({
-  prefix: '/org/:orgId/project',
-})
+export const projectController = controller('/org/:orgId/project')
   .get('/', async ({ params: { orgId } }) => {
     return projectDao.findByOrgId(orgId)
   })

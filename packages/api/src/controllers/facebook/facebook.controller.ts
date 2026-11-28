@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { createHmac, timingSafeEqual, randomUUID } from 'crypto'
 import { config } from 'config/src'
 import { dataDeletionRequestDao } from 'services/src/dao'
@@ -38,7 +39,7 @@ function verifySignedRequest(signedRequest: string, appSecret: string) {
   return data
 }
 
-export const facebookController = new Elysia({ prefix: '/facebook' })
+export const facebookController = controller('/facebook')
   .post(
     '/data-deletion',
     async ({ body, security }: any) => {

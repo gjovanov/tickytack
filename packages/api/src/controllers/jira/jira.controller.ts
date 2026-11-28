@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
@@ -32,7 +33,7 @@ function createJiraServiceFromSettings(settings: {
  * for those who create and edit them (admins and managers, `policy/roles.ts`); importing issues
  * creates and edits tickets, which anyone in the org may.
  */
-export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
+export const jiraController = controller('/org/:orgId/jira')
   // JIRA Settings
   .get('/settings', async ({ params: { orgId }, user }) => {
     if (!user) throw new UnauthorizedError()

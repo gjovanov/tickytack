@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { timeEntryDao, userDao } from 'services/src/dao'
 import { entriesOwner } from 'services/src/biz/policy/records'
 import BadRequestError from '../../errors/BadRequestError'
@@ -34,9 +35,7 @@ async function timesheetOf(user: UserTokenized, orgId: string, body: { startDate
   return { entries, startDate, endDate, userName }
 }
 
-export const exportController = new Elysia({
-  prefix: '/org/:orgId/export',
-})
+export const exportController = controller('/org/:orgId/export')
   .post(
     '/excel',
     async ({ params: { orgId }, body, user, set }) => {

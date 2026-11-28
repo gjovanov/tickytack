@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia'
+import { controller } from '../controller'
 import { Identity, User, type IIdentity } from 'db/src/models'
 import { orgDao, userDao, inviteDao, codeDao } from 'services/src/dao'
 import { sendEmail } from 'services/src/biz/email.service'
@@ -40,7 +40,7 @@ import type { Person, UserTokenized } from '../../types'
 /** The rate-limit key of a typed sign-in identifier: one bucket per name, whatever its case. */
 const identifierKey = (identifier: string) => (identifier ?? '').trim().toLowerCase().slice(0, 320)
 
-export const authController = new Elysia({ prefix: '/auth' })
+export const authController = controller('/auth')
   .post(
     authRegister.path,
     async ({ body, request, security, set }: any) => {

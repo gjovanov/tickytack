@@ -42,13 +42,7 @@ import {
   type SecurityOptions,
 } from './security'
 
-import type { Person, Presented, UserTokenized } from './types'
-
-export interface Authenticated {
-  user: UserTokenized | null
-  person: Person | null
-  presented: Presented | null
-}
+import type { Authenticated, Presented, RequestContext, UserTokenized } from './types'
 
 const NOBODY: Authenticated = { user: null, person: null, presented: null }
 
@@ -117,7 +111,7 @@ export async function authenticate(security: Security, token: string): Promise<A
  */
 export function authService(security: Security) {
   return new Elysia()
-    .derive({ as: 'scoped' }, async ({ cookie, headers, params, request }): Promise<Authenticated & { security: Security }> => {
+    .derive({ as: 'scoped' }, async ({ cookie, headers, params, request }): Promise<RequestContext> => {
       // The 24-day `auth` cookie of earlier releases is read by nothing now: delete it.
       if (cookie[LEGACY_AUTH_COOKIE]?.value) cookie[LEGACY_AUTH_COOKIE].remove()
 
@@ -184,11 +178,12 @@ export function createApp(opts: SecurityOptions = {}) {
         return { message: error.message, status: error.status, code: error.code }
       }
 
-      const customCode: string = code
       let status = 500
       let message: string
 
-      switch (customCode) {
+      // `code` names the error, and each case narrows `error` to it. At runtime Elysia passes an
+      // error's own `code` when it has one, so values outside the declared union reach `default`.
+      switch (code) {
         case 'VALIDATION':
         case 'BadRequestError': {
           status = 400
@@ -226,7 +221,8 @@ export function createApp(opts: SecurityOptions = {}) {
         default: {
           logger.error(error, `Unhandled error: ${request.method} ${request.url}`)
           status = 500
-          message = error.message
+          // Whatever was thrown, which need not be an Error: a thrown `status(...)` has no message.
+          message = error instanceof Error ? error.message : 'Internal Server Error'
           break
         }
       }

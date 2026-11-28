@@ -1,4 +1,4 @@
-import { Elysia } from 'elysia'
+import { controller } from '../controller'
 import { currentPerson, IdentityError } from 'services/src/biz/identity/identity.service'
 import {
   FORGOT_ANSWER,
@@ -17,7 +17,7 @@ import { clearRefreshCookie } from './session-answer'
  * Setting a password by email (`password-link.service.ts`): asking for a link, signed out or
  * signed in, and using one.
  */
-export const passwordController = new Elysia({ prefix: '/auth' })
+export const passwordController = controller('/auth')
   /**
    * "Forgot password?". The same 202 for every address, known or not, active or not, and about
    * the same time: the email is issued in the background. Limited per client (20 an hour: a 429,

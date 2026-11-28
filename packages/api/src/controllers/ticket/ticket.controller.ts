@@ -1,4 +1,5 @@
-import { Elysia, t } from 'elysia'
+import { t } from 'elysia'
+import { controller } from '../controller'
 import { TICKET_PRIORITIES, TICKET_STATUSES } from 'db/src/models'
 import { ticketDao, projectDao, isObjectId } from 'services/src/dao'
 import BadRequestError from '../../errors/BadRequestError'
@@ -27,9 +28,7 @@ function assertTicketFields(body: { status?: string; priority?: string }): void 
   }
 }
 
-export const ticketController = new Elysia({
-  prefix: '/org/:orgId/project/:projectId/ticket',
-})
+export const ticketController = controller('/org/:orgId/project/:projectId/ticket')
   .get('/', async ({ params: { orgId, projectId } }) => {
     return ticketDao.findByOrgId(orgId, projectId)
   })

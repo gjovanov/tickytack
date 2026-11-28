@@ -1,3 +1,5 @@
+import type { Security } from './security'
+
 /**
  * An org session's claims: one membership. `iid` names the person behind it, when the session
  * was issued for a linked membership by this release or later (see `SessionClaims`).
@@ -38,3 +40,16 @@ export interface Presented {
   /** Epoch seconds. */
   exp: number
 }
+
+/**
+ * Who a request is, as `authenticate` (app.ts) finds it. A type alias, not an interface: Elysia's
+ * `derive` returns a record, and only an alias gets the implicit index signature that makes it one.
+ */
+export type Authenticated = {
+  user: UserTokenized | null
+  person: Person | null
+  presented: Presented | null
+}
+
+/** What `authService` (app.ts) derives for every request: who it is, and the app's security state. */
+export type RequestContext = Authenticated & { security: Security }
