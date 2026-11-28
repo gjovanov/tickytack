@@ -7,6 +7,7 @@ import { normalizeEmail } from './identity/email'
 import { createIdentity, discardIdentity, hasUnlinkedUsers, IdentityError, linkProviderToIdentity } from './identity/identity.service'
 import { createMembership, credentialRefusalSigningInWith } from './identity/account.service'
 import { landInOrg, type LoginResult } from './identity/login.service'
+import { invitedRole } from './policy/invites'
 import {
   chooseLanding,
   hasOnlyInactiveMemberships,
@@ -448,6 +449,8 @@ export async function getOrCreateUser(
     if (invite.targetEmail && (info.emailVerified !== true || normalizeEmail(invite.targetEmail) !== address)) {
       throw new OAuthRefusal('invite_email', 'This invite is for a different email address')
     }
+    const role = await invitedRole(invite)
+    if (!role) throw new OAuthRefusal('invite', 'Invite is not valid')
 
     // Who joins, decided before the invite is consumed, so a refusal costs it nothing.
     let joining: 'existing' | 'new' | 'unlinked'
@@ -478,7 +481,6 @@ export async function getOrCreateUser(
     const claimed = await inviteDao.incrementUseCount(String(invite._id))
     if (!claimed) throw new OAuthRefusal('invite', 'Invite could not be used')
 
-    const role = (invite.assignRole || 'member') as IUser['role']
     const { name, firstName, lastName } = namesOf(info)
     let created: IIdentity | null = null
     try {

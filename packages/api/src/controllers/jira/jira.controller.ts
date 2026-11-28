@@ -6,10 +6,12 @@ import { userDao } from 'services/src/dao'
 import { encrypt, decrypt } from 'services/src/biz/crypto.service'
 import { JiraService } from 'services/src/biz/jira.service'
 import { importJiraProjects, importJiraIssues, importProjectsFromJson, importIssuesFromJson } from 'services/src/biz/jira-import.service'
+import { assertMayEditProjects } from 'services/src/biz/policy/roles'
 import { config } from 'config/src'
 
-async function getUserJiraSettings(userId: string) {
-  const user = await userDao.findById(userId)
+/** The caller's own Jira settings: their membership in THIS org, looked up by id and org. */
+async function getUserJiraSettings(userId: string, orgId: string) {
+  const user = await userDao.findByIdInOrg(userId, orgId)
   if (!user?.jiraSettings) {
     throw new BadRequestError('JIRA settings not configured. Please set up your JIRA connection first.')
   }
@@ -25,11 +27,16 @@ function createJiraServiceFromSettings(settings: {
   return new JiraService(settings.jiraBaseUrl, settings.jiraEmail, apiToken)
 }
 
+/**
+ * Jira settings are each member's own. Importing projects creates and edits projects, so it is
+ * for those who create and edit them (admins and managers, `policy/roles.ts`); importing issues
+ * creates and edits tickets, which anyone in the org may.
+ */
 export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
   // JIRA Settings
   .get('/settings', async ({ params: { orgId }, user }) => {
     if (!user) throw new UnauthorizedError()
-    const dbUser = await userDao.findById(user.id)
+    const dbUser = await userDao.findByIdInOrg(user.id, orgId)
     if (!dbUser) throw new NotFoundError('User not found')
 
     if (!dbUser.jiraSettings) {
@@ -48,13 +55,14 @@ export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
       if (!user) throw new UnauthorizedError()
 
       const encryptedToken = encrypt(body.jiraApiToken, config.jira.tokenEncryptionKey)
-      await userDao.update(user.id, {
+      const saved = await userDao.updateInOrg(user.id, orgId, {
         jiraSettings: {
           jiraBaseUrl: body.jiraBaseUrl,
           jiraEmail: body.jiraEmail,
           jiraApiToken: encryptedToken,
         },
       } as any)
+      if (!saved) throw new NotFoundError('User not found')
 
       return { message: 'JIRA settings saved' }
     },
@@ -66,9 +74,9 @@ export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
       }),
     },
   )
-  .post('/settings/test', async ({ user }) => {
+  .post('/settings/test', async ({ params: { orgId }, user }) => {
     if (!user) throw new UnauthorizedError()
-    const settings = await getUserJiraSettings(user.id)
+    const settings = await getUserJiraSettings(user.id, orgId)
     const jira = createJiraServiceFromSettings(settings)
     const connected = await jira.testConnection()
     if (!connected) {
@@ -77,9 +85,9 @@ export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
     return { connected: true }
   })
   // JIRA Projects (browse from JIRA)
-  .get('/projects', async ({ user }) => {
+  .get('/projects', async ({ params: { orgId }, user }) => {
     if (!user) throw new UnauthorizedError()
-    const settings = await getUserJiraSettings(user.id)
+    const settings = await getUserJiraSettings(user.id, orgId)
     const jira = createJiraServiceFromSettings(settings)
     return jira.getProjects()
   })
@@ -88,7 +96,8 @@ export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
     '/import/projects',
     async ({ params: { orgId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
-      const settings = await getUserJiraSettings(user.id)
+      assertMayEditProjects(user)
+      const settings = await getUserJiraSettings(user.id, orgId)
       return importJiraProjects(orgId, user.id, body.projectKeys, settings)
     },
     {
@@ -102,7 +111,7 @@ export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
     '/import/issues',
     async ({ params: { orgId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
-      const settings = await getUserJiraSettings(user.id)
+      const settings = await getUserJiraSettings(user.id, orgId)
       return importJiraIssues(orgId, user.id, body.projectKey, settings, {
         includeAttachments: body.includeAttachments ?? false,
       })
@@ -119,6 +128,7 @@ export const jiraController = new Elysia({ prefix: '/org/:orgId/jira' })
     '/import/projects-json',
     async ({ params: { orgId }, body, user }) => {
       if (!user) throw new UnauthorizedError()
+      assertMayEditProjects(user)
       const file = body.file
       if (!file) throw new BadRequestError('No file provided')
 

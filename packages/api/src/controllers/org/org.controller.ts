@@ -2,6 +2,7 @@ import { Elysia, t } from 'elysia'
 import { orgDao } from 'services/src/dao'
 import { createOrgForPerson } from 'services/src/biz/identity/account.service'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
+import { assertMayManageOrg } from 'services/src/biz/policy/roles'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import type { Person } from '../../types'
@@ -50,15 +51,17 @@ export const orgController = new Elysia({ prefix: '/org' })
   .get('/:orgId', async ({ params: { orgId } }) => {
     const org = await orgDao.findById(orgId)
     if (!org) throw new NotFoundError('Organization not found')
-    return org
+    return org.toJSON()
   })
   .put(
     '/:orgId',
     async ({ params: { orgId }, body, user }) => {
-      if (!user || user.role !== 'admin') throw new UnauthorizedError('Forbidden')
+      if (!user) throw new UnauthorizedError()
+      // 403 (`policy/roles.ts`), never a 401 that would sign the tab out.
+      assertMayManageOrg(user)
       const org = await orgDao.update(orgId, body)
       if (!org) throw new NotFoundError('Organization not found')
-      return org
+      return org.toJSON()
     },
     {
       body: t.Object({
@@ -74,7 +77,8 @@ export const orgController = new Elysia({ prefix: '/org' })
     },
   )
   .delete('/:orgId', async ({ params: { orgId }, user }) => {
-    if (!user || user.role !== 'admin') throw new UnauthorizedError('Forbidden')
+    if (!user) throw new UnauthorizedError()
+    assertMayManageOrg(user)
     await orgDao.delete(orgId)
     return { message: 'Organization deleted' }
   })

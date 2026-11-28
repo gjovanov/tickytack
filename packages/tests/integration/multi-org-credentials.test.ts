@@ -29,7 +29,7 @@ const { createApp } = await import('api/src/app')
 const call = caller(createApp())
 
 let vega: any, mars: any, jupiter: any
-let bossMars: any
+let bossMars: any, bossJupiter: any
 
 beforeAll(async () => {
   await startDb()
@@ -39,6 +39,8 @@ beforeAll(async () => {
   await Org.updateOne({ _id: mars._id }, { $set: { 'subscription.plan': 'pro' } })
   jupiter = await makeOrg('jupiter', 'Jupiter Ltd')
   bossMars = await makeMember(await makePerson('boss@cred.test', 'boss-pass-1'), mars, { username: 'boss', role: 'admin' })
+  // An invitation works only while its creator is an admin of its org (policy/invites.ts).
+  bossJupiter = await makeMember(await makePerson('jove@cred.test', 'jove-pass-1'), jupiter, { username: 'jove', role: 'admin' })
 })
 afterAll(stopDb)
 
@@ -186,7 +188,7 @@ describe('the token version: after a password change, older tokens keep their ow
     await refusal(await call('POST', '/api/org/', { token: old, body: { name: 'Old', slug: 'pia-old-2' } }), 401, 'session_expired')
     expect(await Org.exists({ slug: { $in: ['pia-old', 'pia-old-2'] } })).toBeNull()
 
-    const invite = await makeInvite(jupiter, bossMars)
+    const invite = await makeInvite(jupiter, bossJupiter)
     await refusal(await call('POST', `/api/invite/${invite.code}/accept`, { token: old }), 401, 'session_expired')
     expect((await Invite.findById(invite._id).lean())!.useCount).toBe(0)
     expect(await User.exists({ identityId: pia._id, orgId: jupiter._id })).toBeNull()
@@ -245,7 +247,7 @@ describe('identity-only tokens expire', () => {
   it('an expired one is refused wherever a person acts', async () => {
     const expired = await signExpired({ type: 'identity', iid: String(zed._id), email: zed.email, tv: 0 })
     expect(await verify(expired)).toBe(false)
-    const invite = await makeInvite(jupiter, bossMars)
+    const invite = await makeInvite(jupiter, bossJupiter)
     for (const [method, path, body] of [
       ['GET', '/api/auth/orgs', undefined],
       ['POST', '/api/auth/switch', { orgId: String(mars._id) }],
@@ -291,7 +293,7 @@ describe('joining or founding an org needs a sign-in of your own', () => {
   const found = async (name: string, slug: string, path = '/api/auth/orgs') =>
     call('POST', path, { token: await tokenOf(name), body: { name: `${name} org`, slug } })
   const join = async (name: string, org = jupiter) => {
-    const invite = await makeInvite(org, bossMars)
+    const invite = await makeInvite(org, org === mars ? bossMars : bossJupiter)
     const res = await call('POST', `/api/invite/${invite.code}/accept`, { token: await tokenOf(name) })
     return { res, invite }
   }
@@ -362,7 +364,7 @@ describe('joining or founding an org needs a sign-in of your own', () => {
     const fresh = ((await changed.json()) as any).token
     const founded = await call('POST', '/api/auth/orgs', { token: fresh, body: { name: 'Ada org', slug: 'ada-org' } })
     expect(founded.status).toBe(200)
-    const invite = await makeInvite(jupiter, bossMars)
+    const invite = await makeInvite(jupiter, bossJupiter)
     expect((await call('POST', `/api/invite/${invite.code}/accept`, { token: fresh })).status).toBe(200)
   })
 })

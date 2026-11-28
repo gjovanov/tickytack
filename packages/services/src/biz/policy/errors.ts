@@ -1,0 +1,34 @@
+/**
+ * A refusal by the authorization policy (`roles.ts`, `memberships.ts`). The HTTP layer answers it
+ * with `status` and `{ message, status, code }`, like `IdentityError`.
+ *
+ *   - 400 `invalid_role`         not one of admin, manager, member
+ *   - 403 `not_allowed`          the caller's role does not do this at all
+ *   - 403 `role_not_grantable`   the caller may not give that role
+ *   - 403 `outranked`            the caller does not outrank the member they act on
+ *   - 403 `self_change`          nobody changes their own role, or switches off or deletes themselves
+ *   - 409 `last_admin`           the org would be left without an active admin
+ */
+export type PolicyRefusal = 'invalid_role' | 'not_allowed' | 'role_not_grantable' | 'outranked' | 'self_change' | 'last_admin'
+
+const STATUS: Record<PolicyRefusal, number> = {
+  invalid_role: 400,
+  not_allowed: 403,
+  role_not_grantable: 403,
+  outranked: 403,
+  self_change: 403,
+  last_admin: 409,
+}
+
+export class PolicyError extends Error {
+  readonly status: number
+
+  constructor(
+    readonly code: PolicyRefusal,
+    message: string,
+  ) {
+    super(message)
+    this.name = 'PolicyError'
+    this.status = STATUS[code]
+  }
+}

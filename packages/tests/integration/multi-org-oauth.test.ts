@@ -44,7 +44,7 @@ let alpha: any, beta: any, gamma: any
 let gia: any, giaBeta: any
 let hal: any, halAlpha: any
 let ivy: any
-let joGamma: any
+let joGamma: any, bossGamma: any
 
 beforeAll(async () => {
   await startDb()
@@ -73,6 +73,8 @@ beforeAll(async () => {
   // Jo: two users the migration has not linked yet.
   await makeMember(null, alpha, { email: 'jo@legacy.test', username: 'jo', password: 'jo-1' })
   joGamma = await makeMember(null, gamma, { email: 'jo@legacy.test', username: 'jo', password: 'jo-2' })
+  // Gamma's invitations come from its admin: one works only while its creator may give its role.
+  bossGamma = await makeMember(null, gamma, { email: 'boss@gamma.test', username: 'boss', role: 'admin' })
 })
 
 afterAll(async () => {
@@ -229,7 +231,7 @@ describe('joining through an invitation while signing in with a provider', () =>
     await makeMember(nia, alpha, { username: 'nia' })
   })
 
-  const inviteToGamma = () => makeInvite(gamma, joGamma)
+  const inviteToGamma = () => makeInvite(gamma, bossGamma)
   const uses = async (invite: any) => (await Invite.findById(invite._id).lean())!.useCount
   const inGamma = (person: any) => User.exists({ identityId: person._id, orgId: gamma._id })
 

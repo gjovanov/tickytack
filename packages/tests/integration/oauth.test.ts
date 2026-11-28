@@ -98,10 +98,20 @@ describe('OAuth Flow', () => {
 
   it('should create a new user from OAuth info and an invite, with the invite’s role', async () => {
     const org = await createTestOrg('oauth-new')
+    // An invitation works only while its creator is an admin of its org.
+    const admin = await User.create({
+      email: 'admin@oauth-new.test',
+      username: 'oauthadmin',
+      firstName: 'Ad',
+      lastName: 'Min',
+      role: 'admin',
+      orgId: org._id,
+      isActive: true,
+    })
     const invite = await Invite.create({
       code: 'oauth-new-invite',
       orgId: org._id,
-      inviterId: new mongoose.Types.ObjectId(),
+      inviterId: admin._id,
       status: 'active',
       useCount: 0,
       maxUses: 1,

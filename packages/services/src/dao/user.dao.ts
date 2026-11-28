@@ -37,10 +37,14 @@ class UserDao extends BaseDao<IUser> {
     }).exec()
   }
 
+  /**
+   * The org's members, as everyone in the org may list them: never a password hash, an encrypted
+   * Jira token or the provider links (no page needs another member's).
+   */
   async findByOrgId(orgId: string): Promise<IUser[]> {
     return this.model
       .find({ orgId })
-      .select('-password')
+      .select('-password -jiraSettings -oauthProviders')
       .exec()
   }
 }

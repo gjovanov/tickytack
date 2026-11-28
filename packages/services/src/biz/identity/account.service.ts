@@ -1,6 +1,7 @@
 import { randomBytes } from 'node:crypto'
 import { Identity, Org, User, type IIdentity, type IOrg, type IUser, type UserRole } from 'db/src/models'
 import { inviteDao } from '../../dao/invite.dao'
+import { invitedRole } from '../policy/invites'
 import { ANY_CASE, normalizeEmail } from './email'
 import { currentPerson, IdentityError, type PersonClaims } from './identity.service'
 import { verifyPassword } from './session.service'
@@ -125,11 +126,13 @@ export async function joinOrgByInvite(
   }
   const refusal = credentialRefusal(identity)
   if (refusal) throw refusal
+  const role = await invitedRole(invite)
+  if (!role) throw new IdentityError('invite_invalid')
 
   const claimed = await inviteDao.incrementUseCount(String(invite._id))
   if (!claimed) throw new IdentityError('invite_invalid')
   try {
-    const member = await createMembership(identity, org, (invite.assignRole || 'member') as UserRole)
+    const member = await createMembership(identity, org, role)
     return { member, org, identity }
   } catch (err) {
     await inviteDao.releaseUse(String(invite._id)).catch(() => undefined)

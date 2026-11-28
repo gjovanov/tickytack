@@ -184,12 +184,15 @@ async function member(email: string, orgId: unknown, fields: Record<string, unkn
   })
 }
 
+/** An invitation by an admin of the org: one works only while its creator may give its role. */
 async function invite(orgId: unknown, fields: Record<string, unknown> = {}) {
-  const owner = await User.findOne({ orgId })
+  const admin =
+    (await User.findOne({ orgId, role: 'admin', isActive: true })) ??
+    (await member(`inviter-${String(orgId)}@inviter.test`, orgId, { role: 'admin' }))
   return Invite.create({
     code: `inv-${Math.random().toString(36).slice(2)}`,
     orgId,
-    inviterId: owner?._id ?? new mongoose.Types.ObjectId(),
+    inviterId: admin._id,
     status: 'active',
     useCount: 0,
     assignRole: 'member',

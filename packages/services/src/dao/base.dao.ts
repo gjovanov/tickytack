@@ -8,7 +8,9 @@ export interface PaginatedResult<T> {
 }
 
 const OBJECT_ID = /^[a-f0-9]{24}$/i
-const isId = (v: unknown) => OBJECT_ID.test(String(v ?? ''))
+/** A 24-hex id, as a string or an ObjectId. Anything else names no record. */
+export const isObjectId = (v: unknown): boolean => OBJECT_ID.test(String(v ?? ''))
+const isId = isObjectId
 
 export class BaseDao<T extends Document> {
   constructor(protected model: Model<T>) {}

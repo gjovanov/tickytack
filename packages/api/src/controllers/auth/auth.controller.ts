@@ -8,6 +8,7 @@ import { completeActivation, IdentityError } from 'services/src/biz/identity/ide
 import { changePassword, createOrgForPerson } from 'services/src/biz/identity/account.service'
 import { landInOrg, login, orgList, reissueSession, switchOrg } from 'services/src/biz/identity/login.service'
 import { asIdentityClaims, membershipsOf, tokenize } from 'services/src/biz/identity/session.service'
+import { invitedRole } from 'services/src/biz/policy/invites'
 import { config } from 'config/src'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
@@ -57,7 +58,9 @@ export const authController = new Elysia({ prefix: '/auth' })
         org = await orgDao.findById(invite.orgId)
         if (!org) throw new BadRequestError('Organization not found')
 
-        role = invite.assignRole || 'member'
+        const invited = await invitedRole(invite)
+        if (!invited) throw new BadRequestError('Invite is not valid')
+        role = invited
 
         const updated = await inviteDao.incrementUseCount(String(invite._id))
         if (!updated) throw new BadRequestError('Invite could not be used')

@@ -1,5 +1,5 @@
 import { Invite, type IInvite } from 'db/src/models'
-import { BaseDao, type PaginatedResult } from './base.dao'
+import { BaseDao, isObjectId, type PaginatedResult } from './base.dao'
 import { nanoid } from 'nanoid'
 
 export interface CreateInviteParams {
@@ -92,6 +92,7 @@ class InviteDaoClass extends BaseDao<IInvite> {
   }
 
   async revoke(id: string, orgId: string): Promise<IInvite | null> {
+    if (!isObjectId(id) || !isObjectId(orgId)) return null
     return this.model
       .findOneAndUpdate(
         { _id: id, orgId, status: 'active' },

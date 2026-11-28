@@ -3,10 +3,17 @@ import { inviteDao, orgDao, userDao } from 'services/src/dao'
 import { joinOrgByInvite } from 'services/src/biz/identity/account.service'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
 import { landInOrg } from 'services/src/biz/identity/login.service'
+import { invitedRole } from 'services/src/biz/policy/invites'
+import { assertMayInvite, assertMayManageInvites } from 'services/src/biz/policy/roles'
+import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import { sessionAnswer } from '../auth/session-answer'
 import type { Person } from '../../types'
 
+/**
+ * Invitations. Who may manage them, and which role an invitation may give, is
+ * `policy/roles.ts`.
+ */
 export const inviteController = new Elysia()
   // Public: get invite info by code
   .get(
@@ -19,7 +26,8 @@ export const inviteController = new Elysia()
       if (!org) return error(404, { message: 'Organization not found' })
 
       const inviter = await userDao.findById(invite.inviterId)
-      const validation = inviteDao.validate(invite)
+      // Usable: not expired, revoked or used up, and its creator may still give its role.
+      const valid = inviteDao.validate(invite).valid && (await invitedRole(invite)) !== null
 
       return {
         code: invite.code,
@@ -28,7 +36,7 @@ export const inviteController = new Elysia()
         inviterName: inviter
           ? `${inviter.firstName} ${inviter.lastName}`
           : 'Unknown',
-        isValid: validation.valid,
+        isValid: valid,
         status: invite.status,
         targetEmail: invite.targetEmail || null,
         assignRole: invite.assignRole,
@@ -44,12 +52,11 @@ export const inviteController = new Elysia()
     const session = await landInOrg(member, identity, org)
     return sessionAnswer(jwt, auth, session.claims, session.org)
   })
-  // Admin: list org invites
   .get(
     '/org/:orgId/invite',
-    async ({ params: { orgId }, user, error, query }) => {
-      if (!user) return error(401, { message: 'Unauthorized' })
-      if (user.role !== 'admin') return error(403, { message: 'Admin only' })
+    async ({ params: { orgId }, user, query }) => {
+      if (!user) throw new UnauthorizedError()
+      assertMayManageInvites(user)
 
       const page = Number(query.page) || 1
       const pageSize = Number(query.pageSize) || 50
@@ -59,45 +66,46 @@ export const inviteController = new Elysia()
     },
     { isSignIn: true },
   )
-  // Admin: create invite
   .post(
     '/org/:orgId/invite',
-    async ({ params: { orgId }, body, user, error }) => {
-      if (!user) return error(401, { message: 'Unauthorized' })
-      if (user.role !== 'admin') return error(403, { message: 'Admin only' })
+    async ({ params: { orgId }, body, user }) => {
+      if (!user) throw new UnauthorizedError()
+      const assignRole = assertMayInvite(user, body.assignRole)
 
       const invite = await inviteDao.createInvite({
         orgId,
         inviterId: user.id,
         targetEmail: body.targetEmail,
         maxUses: body.maxUses,
-        assignRole: body.assignRole,
+        assignRole,
         expiresInHours: body.expiresInHours,
       })
 
-      return invite
+      // A plain object: Elysia answers a mongoose document as text (its inspect output).
+      return invite.toJSON()
     },
     {
       isSignIn: true,
       body: t.Object({
         targetEmail: t.Optional(t.String()),
         maxUses: t.Optional(t.Number()),
+        // Any string, checked by the policy (400 `invalid_role`): Elysia drops an optional value that
+        // fails a union of literals instead of refusing it.
         assignRole: t.Optional(t.String()),
         expiresInHours: t.Optional(t.Number()),
       }),
     },
   )
-  // Admin: revoke invite
   .delete(
     '/org/:orgId/invite/:inviteId',
-    async ({ params: { orgId, inviteId }, user, error }) => {
-      if (!user) return error(401, { message: 'Unauthorized' })
-      if (user.role !== 'admin') return error(403, { message: 'Admin only' })
+    async ({ params: { orgId, inviteId }, user }) => {
+      if (!user) throw new UnauthorizedError()
+      assertMayManageInvites(user)
 
       const invite = await inviteDao.revoke(inviteId, orgId)
-      if (!invite) return error(404, { message: 'Invite not found or already revoked' })
+      if (!invite) throw new NotFoundError('Invite not found or already revoked')
 
-      return invite
+      return invite.toJSON()
     },
     { isSignIn: true },
   )

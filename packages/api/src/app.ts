@@ -8,6 +8,7 @@ import { asIdentityClaims } from 'services/src/biz/identity/session.service'
 import { FOREIGN_ORG_MESSAGE, isForeignOrg } from 'services/src/biz/tenant-guard'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
 import { LoginRefusedError } from 'services/src/biz/identity/login.service'
+import { PolicyError } from 'services/src/biz/policy/errors'
 
 import BadRequestError from './errors/BadRequestError'
 import ForbiddenError from './errors/ForbiddenError'
@@ -99,7 +100,7 @@ export function createApp() {
     .onError(({ code, error, set, request }) => {
       // ⚠ Before the switch: these carry their own `code` (the refusal, e.g. `not_a_member`), and
       // Elysia hands an error's own `code` to this hook in place of the registered name.
-      if (error instanceof IdentityError || error instanceof LoginRefusedError) {
+      if (error instanceof IdentityError || error instanceof LoginRefusedError || error instanceof PolicyError) {
         set.status = error.status
         return { message: error.message, status: error.status, code: error.code }
       }
