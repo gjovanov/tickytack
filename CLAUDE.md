@@ -45,6 +45,16 @@ its configuration from the `tickytack-secret`.
 
 Secrets (`tickytack-secret`, `mongodb-secret`) are sealed via Bitnami SealedSecrets and committed to git under `k8s/base/sealed/`.
 
+**Database access: never run `mongosh` inside `mongodb-0`.** The container's 512Mi limit
+holds mongod alone; a `kubectl exec mongodb-0 -- mongosh …` on 2026-11-28 OOM-killed mongod
+(exit 137, one restart, no loss). Run scripts in the app pod instead, which has its own
+memory and the right `MONGODB_URI`:
+`kubectl -n tickytack exec -i deploy/tickytack -- sh -c 'cd /app && bun run scripts/<x>.ts'`
+(one-off code: pipe it in and `bun -e`). Data migrations ship in `scripts/` (copied into the
+image) and are dry runs unless given `--execute`. Back up first, from the host:
+`kubectl -n tickytack exec mongodb-0 -- sh -c 'mongodump --quiet -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --db tickytack --archive --gzip' > ~/backups/tickytack/<name>.archive.gz`
+(mongodump is small; it ran fine there). Backups live on mars in `~/backups/tickytack/`.
+
 ### Deployment Workflow
 
 ```bash
