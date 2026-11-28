@@ -1,6 +1,15 @@
 import { connectDB, disconnectDB } from 'db/src/connection'
 import { Org, User, Identity, Project, Ticket, TimeEntry, Invite } from 'db/src/models'
 import { addDays, startOfWeek } from 'date-fns'
+// The specs use two orgs: the integration tests' seed org (`sample-co`, gjovanov / admin123: every
+// signed-in spec) and Acme Labs below (billing, Jira import). Seeding only one of them left half
+// the suite without its data.
+import { seed as seedTestsOrg } from '../tests/seed/seed'
+import {
+  executeIdentityMigration,
+  loadMigrationInput,
+  planIdentityMigration,
+} from '../services/src/biz/identity/identity-migration.service'
 
 async function globalSetup() {
   await connectDB()
@@ -15,6 +24,12 @@ async function globalSetup() {
     TimeEntry.deleteMany({}),
     Invite.deleteMany({}),
   ])
+
+  // First, because it clears what it seeds. On Pro, so the create-project, add-user and export
+  // specs have room: it already holds the Free plan's 2 projects. Acme Labs stays Free for the
+  // plan-limit specs.
+  const testsOrg = await seedTestsOrg()
+  await Org.updateOne({ _id: testsOrg.org._id }, { $set: { 'subscription.plan': 'pro' } })
 
   // Create org
   const org = await Org.create({
@@ -158,7 +173,42 @@ async function globalSetup() {
     })
   }
 
+  // One person in two orgs of their own (multi-org spec), so the other specs' seat counts stay as
+  // they are: a password of their own, member in North Co, admin in South Co.
+  const [north, south] = await Promise.all(
+    [['North Co', 'north-co'], ['South Co', 'south-co']].map(([name, slug]) =>
+      Org.create({ name, slug, settings: { weekStartsOn: 1, workingHoursPerDay: 8 } }),
+    ),
+  )
+  const pat = await Identity.create({
+    email: 'pat@multi.example',
+    password: await Bun.password.hash('multi123'),
+    passwordSetBy: 'self',
+    passwordChangedAt: new Date(),
+    firstName: 'Pat',
+    lastName: 'Multi',
+    isActive: true,
+    emailVerified: true,
+  })
+  for (const [o, role] of [[north, 'member'], [south, 'admin']] as const) {
+    const member = await User.create({
+      email: 'pat@multi.example', username: 'pat', firstName: 'Pat', lastName: 'Multi',
+      role, orgId: o._id, identityId: pat._id, isActive: true,
+    })
+    if (role === 'admin') await Org.findByIdAndUpdate(o._id, { ownerId: member._id })
+  }
+
+  // Everyone else becomes a person the way production does after the multi-org release.
+  const input = await loadMigrationInput()
+  const plan = planIdentityMigration(input.users, {
+    existingIdentityEmails: input.existingIdentityEmails,
+    existingLinks: input.existingLinks,
+  })
+  const migrated = await executeIdentityMigration(plan, 'idmig-e2e-seed')
+  if (migrated.failed.length) throw new Error(`identity migration failed for ${migrated.failed.length} user(s)`)
+
   console.log('E2E Global Setup: Seed completed')
+  console.log(`  Orgs: ${testsOrg.org.slug}, ${org.slug}, north-co, south-co; people: ${migrated.created} migrated + pat (north-co, south-co)`)
   console.log(`  Org: ${org.name} (${org.slug})`)
   console.log(`  Users: sarahc (admin), mikeb (member)`)
   console.log(`  Projects: WEB, MOB`)

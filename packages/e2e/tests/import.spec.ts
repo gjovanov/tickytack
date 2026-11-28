@@ -84,7 +84,7 @@ test.describe('Import', () => {
     await expect(page.getByText('JIRA Integration')).toBeVisible()
     await expect(page.getByLabel('JIRA URL')).toBeVisible()
     await expect(page.getByLabel('JIRA Email')).toBeVisible()
-    await expect(page.getByLabel('API Token')).toBeVisible()
+    await expect(page.getByLabel('API Token').first()).toBeVisible()
     await expect(page.getByRole('button', { name: 'Test Connection' })).toBeVisible()
   })
 })

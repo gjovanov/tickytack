@@ -72,7 +72,7 @@ test.describe('JIRA JSON Import', () => {
     await fileInput.setInputFiles(path.join(tmpDir, 'projects.json'))
 
     // Wait for success message
-    await expect(page.locator('.v-alert, .v-snackbar').getByText(/created/i)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('.v-alert, .v-snackbar').getByText(/created/i).first()).toBeVisible({ timeout: 10000 })
   })
 
   test('import tickets.json creates tickets', async ({ page }) => {
@@ -87,7 +87,7 @@ test.describe('JIRA JSON Import', () => {
     const ticketInput = page.locator('input[type="file"]').last()
     await ticketInput.setInputFiles(path.join(tmpDir, 'tickets.json'))
 
-    await expect(page.locator('.v-alert, .v-snackbar').getByText(/created/i)).toBeVisible({ timeout: 10000 })
+    await expect(page.locator('.v-alert, .v-snackbar').getByText(/created/i).first()).toBeVisible({ timeout: 10000 })
   })
 
   test('VPN curl examples panel is expandable', async ({ page }) => {
@@ -98,8 +98,8 @@ test.describe('JIRA JSON Import', () => {
     await page.getByText(/VPN.*Curl/i).click()
 
     // Should show curl commands
-    await expect(page.getByText('curl -u')).toBeVisible()
-    await expect(page.getByText('projects.json')).toBeVisible()
-    await expect(page.getByText('tickets.json')).toBeVisible()
+    await expect(page.getByText('curl -u').first()).toBeVisible()
+    await expect(page.getByText('projects.json').first()).toBeVisible()
+    await expect(page.getByText('tickets.json').first()).toBeVisible()
   })
 })

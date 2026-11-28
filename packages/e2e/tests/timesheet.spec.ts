@@ -1,5 +1,9 @@
 import { test, expect } from '../fixtures/auth.fixture'
 
+// The day grid: 06:00 at the column top, 30 px per hour (compact slots since 0d88d3c).
+const HOUR_PX = 30
+const yAt = (hour: number) => (hour - 6) * HOUR_PX
+
 test.describe('Timesheet', () => {
   test('calendar renders current week', async ({ authenticatedPage: page }) => {
     await expect(page).toHaveURL(/\/timesheet/)
@@ -142,8 +146,14 @@ test.describe('Timesheet', () => {
       const colBox = await firstColumn.boundingBox()
       if (!colBox) return
 
-      // Record original card top relative to the column
-      const originalTopInColumn = cardBox.y - colBox.y
+      // Record original card top relative to its own column, and which entry it is
+      const original = await entryCard.evaluate((card) => ({
+        id: (card as any).__vueParentComponent?.props?.entry?._id as string | undefined,
+        top: card.getBoundingClientRect().top - (card.closest('.daily-column')?.getBoundingClientRect().top ?? 0),
+      }))
+      if (!original.id) return
+      const movedId = original.id
+      const originalTopInColumn = original.top
 
       // Simulate grab at center of card (offset from card top = cardBox.height/2)
       const grabOffsetFromTop = Math.round(cardBox.height / 2)
@@ -201,19 +211,29 @@ test.describe('Timesheet', () => {
       // Page should still be functional
       await expect(page.locator('.weekly-calendar')).toBeVisible()
 
-      // Verify the card's new top position is based on card top, not mouse pointer
-      const updatedCard = page.locator('.time-entry-card').first()
-      if (await updatedCard.isVisible()) {
-        const updatedBox = await updatedCard.boundingBox()
-        if (updatedBox) {
-          const newTopInColumn = updatedBox.y - colBox.y
-          // Expected: card top moved by ~dropDelta, snapped to 15px grid
-          // The drop handler uses: y = clientY - rect.top - grabOffset
-          // So card top = (originalTop + grabOffset + dropDelta) - grabOffset = originalTop + dropDelta
-          const expectedTop = Math.round((originalTopInColumn + dropDelta) / 15) * 15
-          expect(Math.abs(newTopInColumn - expectedTop)).toBeLessThanOrEqual(15)
-        }
-      }
+      // Verify the card's new top position is based on card top, not mouse pointer. Find THE moved
+      // entry by its id (after the move, the first card in the DOM can be another entry), and poll:
+      // the drop's PUT and refetch land after `networkidle`, which resolves at once on an idle page.
+      // Expected: card top moved by ~dropDelta, snapped to 15px grid
+      // The drop handler uses: y = clientY - rect.top - grabOffset
+      // So card top = (originalTop + grabOffset + dropDelta) - grabOffset = originalTop + dropDelta
+      const expectedTop = Math.round((originalTopInColumn + dropDelta) / 15) * 15
+      await expect
+        .poll(
+          async () => {
+            const top = await page.evaluate((id) => {
+              for (const card of Array.from(document.querySelectorAll('.time-entry-card'))) {
+                if ((card as any).__vueParentComponent?.props?.entry?._id !== id) continue
+                const column = card.closest('.daily-column')
+                return column ? card.getBoundingClientRect().top - column.getBoundingClientRect().top : null
+              }
+              return null
+            }, movedId)
+            return top === null ? Number.POSITIVE_INFINITY : Math.abs(top - expectedTop)
+          },
+          { timeout: 5000 },
+        )
+        .toBeLessThanOrEqual(15)
     }
   })
 
@@ -229,10 +249,9 @@ test.describe('Timesheet', () => {
     const box = await column.boundingBox()
     if (!box) return
 
-    // 10:00 = 4h from 06:00 = 240px from column top
-    // 12:00 = 6h from 06:00 = 360px from column top
-    const startY = box.y + 240
-    const endY = box.y + 360
+    // The day grid starts at 06:00 with 30 px per hour (compact slots).
+    const startY = box.y + yAt(10)
+    const endY = box.y + yAt(12)
     const centerX = box.x + box.width / 2
 
     await page.mouse.move(centerX, startY)
@@ -265,8 +284,8 @@ test.describe('Timesheet', () => {
     if (!box) return
 
     // Drag UP: start at 12:00 (360px), drag to 10:00 (240px)
-    const startY = box.y + 360
-    const endY = box.y + 240
+    const startY = box.y + yAt(12)
+    const endY = box.y + yAt(10)
     const centerX = box.x + box.width / 2
 
     await page.mouse.move(centerX, startY)
@@ -298,7 +317,7 @@ test.describe('Timesheet', () => {
     if (!box) return
 
     // Quick click at 10:00 (240px offset) — no drag
-    const clickY = box.y + 240
+    const clickY = box.y + yAt(10)
     const centerX = box.x + box.width / 2
 
     await page.mouse.click(centerX, clickY)
@@ -326,7 +345,7 @@ test.describe('Timesheet', () => {
     const box = await column.boundingBox()
     if (!box) return
 
-    const startY = box.y + 240
+    const startY = box.y + yAt(10)
     const centerX = box.x + box.width / 2
 
     await page.mouse.move(centerX, startY)

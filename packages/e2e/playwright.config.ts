@@ -18,7 +18,8 @@ export default defineConfig({
   projects: [
     {
       name: 'chromium',
-      use: { ...devices['Desktop Chrome'] },
+      // PW_CHANNEL=msedge (or chrome) runs on an installed browser instead of Playwright's pinned one.
+      use: { ...devices['Desktop Chrome'], ...(process.env.PW_CHANNEL && { channel: process.env.PW_CHANNEL }) },
     },
   ],
   ...(!isRemote && {
