@@ -17,6 +17,7 @@ import UnauthorizedError from './errors/UnauthorizedError'
 import { healthController } from './controllers/health/health.controller'
 import { authController } from './controllers/auth/auth.controller'
 import { sessionController } from './controllers/auth/session.controller'
+import { passwordController } from './controllers/auth/password.controller'
 import { oauthController } from './controllers/auth/oauth.controller'
 import { orgController } from './controllers/org/org.controller'
 import { userController } from './controllers/user/user.controller'
@@ -257,6 +258,7 @@ export function createApp(opts: SecurityOptions = {}) {
         .use(healthController)
         .use(authController)
         .use(sessionController)
+        .use(passwordController)
         .use(oauthController)
         .use(orgController)
         .use(userController)

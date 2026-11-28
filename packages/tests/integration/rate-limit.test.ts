@@ -174,6 +174,22 @@ describe('the address parser', () => {
   })
 })
 
+describe('forgot password', () => {
+  const forgot = (socket: string, email: string) => from(socket, 'POST', '/api/auth/password/forgot', { body: { email } })
+
+  it('3 an hour per address, from anywhere', async () => {
+    for (let i = 0; i < 3; i++) expect((await forgot(`192.0.2.${i + 1}`, 'ada@limit.test')).status).toBe(202)
+    const retryAfter = await expect429(await forgot('192.0.2.50', 'ADA@limit.test'), 3)
+    expect(retryAfter).toBeGreaterThan(60)
+    expect((await forgot('192.0.2.51', 'someone@limit.test')).status).toBe(202)
+  })
+
+  it('20 an hour per client address', async () => {
+    for (let i = 0; i < 20; i++) expect((await forgot('192.0.2.200', `n${i}@limit.test`)).status).toBe(202)
+    await expect429(await forgot('192.0.2.200', 'n20@limit.test'), 20)
+  })
+})
+
 describe('refreshing', () => {
   it('60 a minute per refresh session', async () => {
     clock += 60_000

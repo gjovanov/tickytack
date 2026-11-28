@@ -110,3 +110,41 @@ export const authLogoutAll = {
   path: '/logout-all',
   schema: {},
 }
+
+/**
+ * "Forgot password?". Any text up to the longest address: the answer is the same 202 for every
+ * one, so a malformed address is not worth a different answer either. `locale`: the email's
+ * language (`en` or `de`); without it, the browser's.
+ */
+export const authForgotPassword = {
+  path: '/password/forgot',
+  schema: {
+    body: t.Object({
+      email: t.String({ maxLength: 320 }),
+      locale: t.Optional(t.String({ maxLength: 10 })),
+    }),
+  },
+}
+
+/** Set a password with the token of an emailed link. The same rule as every new password. */
+export const authSetPassword = {
+  path: '/password/set',
+  schema: {
+    body: t.Object({
+      token: t.String({ maxLength: 128 }),
+      password: t.String({ minLength: 6, maxLength: 256 }),
+    }),
+  },
+}
+
+/** "Set a password" from the account menu: the link, to the signed-in person's own address. */
+export const authPasswordLink = {
+  path: '/password/link',
+  schema: {
+    body: t.Optional(
+      t.Object({
+        locale: t.Optional(t.String({ maxLength: 10 })),
+      }),
+    ),
+  },
+}

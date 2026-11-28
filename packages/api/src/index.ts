@@ -19,6 +19,8 @@ const spaPaths = [
   '/auth/register',
   '/auth/oauth-callback',
   '/auth/activate',
+  '/auth/forgot-password',
+  '/auth/set-password',
   '/orgs',
   '/invite/:code',
   '/timesheet',

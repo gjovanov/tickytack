@@ -40,6 +40,7 @@ export type IdentityRefusal =
   | 'slug_taken'
   | 'session_expired'
   | 'token_expired'
+  | 'link_invalid'
   | 'own_password_required'
   | 'own_credential_required'
   | 'wrong_password'
@@ -73,6 +74,7 @@ const REFUSALS: Record<IdentityRefusal, { status: number; message: string }> = {
   // 401: the access token is past its 15 minutes (or from before they had any): refresh it.
   token_expired: { status: 401, message: 'This sign-in needs renewing.' },
   // Unknown, expired and used links are one answer.
+  link_invalid: { status: 400, message: 'This link has expired or was already used. Ask for a new one.' },
   own_password_required: {
     status: 403,
     message:
