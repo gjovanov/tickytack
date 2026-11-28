@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { loginAs } from '../fixtures/auth.fixture'
 
 test.describe('Billing & Plan Limits', () => {
   test.beforeEach(async ({ page }) => {
@@ -20,6 +21,9 @@ test.describe('Billing & Plan Limits', () => {
     await expect(page.getByText('Free', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Pro', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Business', { exact: true }).first()).toBeVisible()
+    // An admin may change the plan: no admins-only note, and an upgrade on offer.
+    await expect(page.getByTestId('billing-admins-only')).toHaveCount(0)
+    await expect(page.getByRole('button', { name: /upgrade to pro/i })).toBeVisible()
   })
 
   test('billing page shows current plan status', async ({ page }) => {
@@ -163,5 +167,17 @@ test.describe('Rate Limiting', () => {
     expect(remaining).toBeLessThan(limit)
     expect(Number(second.headers()['x-ratelimit-remaining'])).toBe(remaining - 1)
     expect(await second.json()).toEqual(await first.json())
+  })
+})
+
+// The page asks the same rule as the API (policy/roles.ts), which refuses anyone else with a 403.
+test.describe('Billing for a member', () => {
+  test('a member sees the plans, is told only admins change them, and is offered no plan action', async ({ page }) => {
+    await loginAs(page, 'adoe', 'member123')
+    await page.goto('/admin/billing')
+    await page.waitForLoadState('networkidle')
+    await expect(page.getByTestId('billing-admins-only')).toBeVisible()
+    await expect(page.getByText('Business', { exact: true }).first()).toBeVisible()
+    await expect(page.getByRole('button', { name: /upgrade|switch to|manage subscription/i })).toHaveCount(0)
   })
 })

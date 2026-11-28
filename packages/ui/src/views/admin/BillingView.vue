@@ -3,6 +3,11 @@
     <h1 class="text-h4 font-weight-bold mb-2">Billing & Subscription</h1>
     <p class="text-body-1 text-medium-emphasis mb-8">Manage your organization's plan and billing</p>
 
+    <!-- The API asks the same rule (policy/roles.ts) and refuses anyone else with a 403. -->
+    <v-alert v-if="!can.manageBilling" type="info" variant="tonal" class="mb-6" data-testid="billing-admins-only">
+      Only admins can change the organization's plan.
+    </v-alert>
+
     <v-alert v-if="$route.query.success" type="success" closable class="mb-6">
       Subscription updated successfully! Changes may take a moment to reflect.
     </v-alert>
@@ -33,7 +38,7 @@
           </div>
         </div>
         <v-btn
-          v-if="subscription?.stripeCustomerId"
+          v-if="can.manageBilling && subscription?.stripeCustomerId"
           variant="outlined"
           @click="openPortal"
           :loading="portalLoading"
@@ -69,7 +74,7 @@
             <v-list-item title="Invoicing" :subtitle="plan.limits.invoicing ? 'Yes' : 'No'" :prepend-icon="plan.limits.invoicing ? 'mdi-check-circle' : 'mdi-close-circle'" />
           </v-list>
           <v-btn
-            v-if="plan.id !== 'free' && plan.id !== currentPlan"
+            v-if="can.manageBilling && plan.id !== 'free' && plan.id !== currentPlan"
             color="primary"
             block
             size="large"
@@ -102,8 +107,10 @@ import { useRoute } from 'vue-router'
 import { useSnackbar } from '@/composables/useSnackbar'
 import httpClient from '@/services/http-client'
 import { useAppStore } from '@/store/app'
+import { usePermissions } from '@/composables/usePermissions'
 
 const { showError } = useSnackbar()
+const can = usePermissions()
 
 const route = useRoute()
 const appStore = useAppStore()

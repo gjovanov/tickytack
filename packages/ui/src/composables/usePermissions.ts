@@ -20,6 +20,7 @@ export function usePermissions() {
     editProjects: computed(() => policy.editsProjects(role.value)),
     deleteProjects: computed(() => policy.deletesProjects(role.value)),
     manageOrg: computed(() => policy.managesOrg(role.value)),
+    manageBilling: computed(() => policy.managesBilling(role.value)),
     grantableRoles: computed(() => policy.grantableRoles(role.value)),
     isSelf: (member: Member) => policy.isSelf(actor.value, member),
     mayEditMember: (member: Member) => policy.mayEditMember(actor.value, member),

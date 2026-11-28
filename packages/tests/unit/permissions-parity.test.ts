@@ -36,6 +36,7 @@ describe('the web app shows exactly what the API allows', () => {
       expect(ui.editsProjects(actorRole)).toBe(api.editsProjects(actorRole))
       expect(ui.deletesProjects(actorRole)).toBe(api.deletesProjects(actorRole))
       expect(ui.managesOrg(actorRole)).toBe(api.managesOrg(actorRole))
+      expect(ui.managesBilling(actorRole)).toBe(api.managesBilling(actorRole))
       expect(ui.seesAllEntries(actorRole)).toBe(seesAllEntries(actorRole))
 
       // A new member: the roles the Users page offers are the ones the API lets this caller give.

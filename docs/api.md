@@ -337,6 +337,19 @@ See [Export Details](export.md) for column layout and formula documentation.
 | `POST` | `/org/:orgId/invite` | admin | Create one: `{ targetEmail?, maxUses?, assignRole?, expiresInHours? }` |
 | `DELETE` | `/org/:orgId/invite/:inviteId` | admin | Revoke one |
 
+An invitation link is `/invite#<code>`: the code rides in the fragment, so the page request
+carries none and website analytics never record it. Links of the older form, `/invite/<code>`,
+redirect to it.
+
+## Billing
+
+| Method | Path | Auth | Description |
+|--------|------|------|-------------|
+| `GET` | `/stripe/plans` | public | The plans and their limits |
+| `POST` | `/stripe/checkout` | admin (403 `not_allowed` otherwise) | Stripe Checkout for `{ planId }`, for the session's org |
+| `POST` | `/stripe/portal` | admin (403 `not_allowed` otherwise) | Stripe's billing portal for the session's org |
+| `POST` | `/stripe/webhook` | signed by Stripe | Subscription changes |
+
 ## Health
 
 | Method | Path | Description |

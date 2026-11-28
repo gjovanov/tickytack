@@ -44,6 +44,7 @@ export const managesInvites = (actorRole: unknown) => actorRole === 'admin'
 export const editsProjects = (actorRole: unknown) => actorRole === 'admin' || actorRole === 'manager'
 export const deletesProjects = (actorRole: unknown) => actorRole === 'admin'
 export const managesOrg = (actorRole: unknown) => actorRole === 'admin'
+export const managesBilling = (actorRole: unknown) => actorRole === 'admin'
 /** Managers and admins see and change everyone's time entries in the org; a member only their own. */
 export const seesAllEntries = (actorRole: unknown) => actorRole === 'admin' || actorRole === 'manager'
 

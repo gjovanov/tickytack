@@ -14,8 +14,8 @@ import { PolicyError } from './errors'
  *   - Nobody changes their own role, or switches their own membership off (or on) or deletes it.
  *     Their own name, username, email and password they may still edit.
  *   - Who does what at all, as before this policy: admins and managers add and change members;
- *     only admins delete them, manage invitations and change or delete the org; projects are
- *     created and edited by admins and managers and deleted by admins.
+ *     only admins delete them, manage invitations and the plan, and change or delete the org;
+ *     projects are created and edited by admins and managers and deleted by admins.
  *   - A refusal is 403 (`PolicyError`), never 401: the web app signs a tab out on a 401.
  *   - The org's last active admin is never demoted, switched off or deleted: `memberships.ts`,
  *     since that needs the database.
@@ -91,6 +91,11 @@ export function deletesProjects(actorRole: unknown): boolean {
 
 /** Only admins change the org's own settings, or delete it. */
 export function managesOrg(actorRole: unknown): boolean {
+  return actorRole === 'admin'
+}
+
+/** Only admins change the org's plan or open its billing portal (`stripe.controller.ts`). */
+export function managesBilling(actorRole: unknown): boolean {
   return actorRole === 'admin'
 }
 
@@ -216,4 +221,8 @@ export function assertMayDeleteProjects(actor: Actor): void {
 
 export function assertMayManageOrg(actor: Actor): void {
   if (!managesOrg(actor.role)) throw new PolicyError('not_allowed', 'Only admins can change or delete the organization.')
+}
+
+export function assertMayManageBilling(actor: Actor): void {
+  if (!managesBilling(actor.role)) throw new PolicyError('not_allowed', "Only admins can change the organization's plan.")
 }

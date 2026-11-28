@@ -1,14 +1,18 @@
 import { Elysia, t } from 'elysia'
 import { stripeService } from 'services/src/biz/stripe.service'
+import { assertMayManageBilling } from 'services/src/biz/policy/roles'
+import UnauthorizedError from '../../errors/UnauthorizedError'
 
-// AuthService is registered at app level in index.ts, so we reference the derived user
+// AuthService is registered at app level in index.ts, so we reference the derived user.
+// Changing the plan asks the shared policy (`policy/roles.ts`): a refusal is 403 `not_allowed`, as
+// everywhere else, never a 401 that would sign the tab out.
 export const stripeController = new Elysia({ prefix: '/stripe' })
   .get('/plans', async () => {
     return { plans: stripeService.getPlans() }
   })
   .post('/checkout', async ({ body, user, error }) => {
-    if (!user) return error(401, { message: 'Unauthorized' })
-    if (user.role !== 'admin') return error(403, { message: 'Admin only' })
+    if (!user) throw new UnauthorizedError()
+    assertMayManageBilling(user)
     try {
       const result = await stripeService.createCheckoutSession(user.orgId, body.planId, user.email)
       return result
@@ -19,9 +23,9 @@ export const stripeController = new Elysia({ prefix: '/stripe' })
     isSignIn: true,
     body: t.Object({ planId: t.String() }),
   })
-  .post('/portal', async ({ user, error }) => {
-    if (!user) return error(401, { message: 'Unauthorized' })
-    if (user.role !== 'admin') return error(403, { message: 'Admin only' })
+  .post('/portal', async ({ user }) => {
+    if (!user) throw new UnauthorizedError()
+    assertMayManageBilling(user)
     const result = await stripeService.createPortalSession(user.orgId)
     return result
   }, {
