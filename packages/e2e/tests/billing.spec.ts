@@ -127,14 +127,36 @@ test.describe('Security Headers', () => {
 })
 
 test.describe('Rate Limiting', () => {
-  // The limiter is mounted but has no effect (a plugin's hook is local to the plugin in Elysia);
-  // fixed with the session work (feat/sessions), which turns this test back on.
-  test.fixme('auth endpoints return rate limit headers', async ({ request }) => {
+  // A limited endpoint answers where its caller stands, for the tightest of its limits:
+  // X-RateLimit-Limit, -Remaining and -Reset (epoch seconds); past it, 429 with Retry-After.
+  // The e2e API runs with RATE_LIMIT_SCALE (playwright.config.ts): not the production numbers.
+  test('auth endpoints return rate limit headers', async ({ request }) => {
     const response = await request.post('/api/auth/login/', {
-      data: { username: 'nonexistent', password: 'wrong', orgSlug: 'fake' },
+      data: { username: `nobody-${Date.now()}`, password: 'wrong' },
     })
+    expect(response.status()).toBe(401)
     const headers = response.headers()
-    expect(headers['x-ratelimit-limit']).toBeDefined()
-    expect(headers['x-ratelimit-remaining']).toBeDefined()
+    const limit = Number(headers['x-ratelimit-limit'])
+    const remaining = Number(headers['x-ratelimit-remaining'])
+    const reset = Number(headers['x-ratelimit-reset'])
+    expect(Number.isInteger(limit) && limit > 0).toBe(true)
+    expect(Number.isInteger(remaining) && remaining >= 0 && remaining < limit).toBe(true)
+    const now = Date.now() / 1000
+    expect(reset).toBeGreaterThan(now - 5)
+    expect(reset).toBeLessThanOrEqual(now + 65)
+  })
+
+  test('every request counts against its limit', async ({ request }) => {
+    // An address nobody has: no email is sent, and its own limit is the tightest.
+    const email = `nobody-${Date.now()}@e2e.invalid`
+    const ask = () => request.post('/api/auth/password/forgot', { data: { email } })
+    const first = await ask()
+    const second = await ask()
+    expect(first.status()).toBe(202)
+    expect(second.status()).toBe(202)
+    const limit = Number(first.headers()['x-ratelimit-limit'])
+    expect(Number(first.headers()['x-ratelimit-remaining'])).toBe(limit - 1)
+    expect(Number(second.headers()['x-ratelimit-remaining'])).toBe(limit - 2)
+    expect(await second.json()).toEqual(await first.json())
   })
 })

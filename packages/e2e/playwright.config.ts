@@ -29,6 +29,10 @@ export default defineConfig({
         port: 3001,
         reuseExistingServer: !process.env.CI,
         timeout: 30000,
+        // The suite signs in dozens of times a minute from one address, as one person: far past
+        // the production limits (10 sign-ins a minute per address, 5 per name). Raised 100-fold;
+        // an API started by hand for the suite needs the same.
+        env: { RATE_LIMIT_SCALE: process.env.RATE_LIMIT_SCALE ?? '100' },
       },
       {
         command: 'bun run --cwd ../ui dev',
