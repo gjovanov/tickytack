@@ -21,7 +21,7 @@ import { randomBytes } from 'crypto'
 import { fileURLToPath } from 'url'
 import { mongoose } from 'db/src/connection'
 import { MongoMemoryServer } from 'mongodb-memory-server'
-import { Org, User, Invite } from 'db/src/models'
+import { Identity, Org, User, Invite } from 'db/src/models'
 import * as realOAuth from 'services/src/biz/oauth.service'
 import * as realEmail from 'services/src/biz/email.service'
 
@@ -324,6 +324,24 @@ describe('OAuth registration: no pending token in the URL', () => {
     })
     expect(again.status).toBe(400)
     expect(await Org.findOne({ slug: 'twice' })).toBeNull()
+  })
+
+  // The pending registration dropped the provider's word, so every founder came out unverified,
+  // and their provider link (verified) then kept their address from naming them: no "Forgot
+  // password?" link, and no other provider signing them in by it.
+  it('founds the person with the provider’s word on the address', async () => {
+    for (const verified of [true, false]) {
+      const email = `founder-${verified}@verified.test`
+      google(`g-reg-verified-${verified}`, email, verified, 'Veri Fied')
+      const cb = await finish(await startFlow('mode=register'))
+      const ok = await call('POST', '/api/oauth/register-oauth', {
+        cookie: cookieFrom(cb, 'oauth_pending'),
+        body: { orgName: `Verified ${verified}`, orgSlug: `verified-${verified}`, username: `verified_${verified}` },
+      })
+      expect(ok.status).toBe(200)
+      const person = await Identity.findOne({ email }).lean().exec()
+      expect([email, person?.emailVerified]).toEqual([email, verified])
+    }
   })
 })
 

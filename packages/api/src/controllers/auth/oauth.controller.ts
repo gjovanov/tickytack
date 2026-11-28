@@ -11,6 +11,7 @@ import {
   parseState,
   signInWithOAuth,
   OAuthRefusal,
+  type OAuthUserInfo,
 } from 'services/src/biz/oauth.service'
 import { identityClaims } from 'services/src/biz/identity/session.service'
 import { IdentityError } from 'services/src/biz/identity/identity.service'
@@ -52,6 +53,23 @@ function nonceMatches(a: unknown, b: unknown): boolean {
 
 /** Back to the login page with a reason code. The page maps it to a fixed message. */
 const refuse = (reason: string) => Response.redirect(`${config.oauth.frontendUrl}/auth/login?error=${reason}`, 302)
+
+/**
+ * The provider's account, as the callback put it in the pending registration (`mode=register`).
+ * A record written before `emailVerified` was carried has none: an address nobody verified.
+ */
+function pendingAccount(pending: Record<string, unknown>): OAuthUserInfo {
+  const text = (value: unknown) => (typeof value === 'string' ? value : '')
+  return {
+    provider: text(pending.provider),
+    // A numeric id is an id too: `registerWithOAuth` reads it the same way (`checkedInfo`).
+    providerId: pending.providerId == null ? '' : String(pending.providerId),
+    email: text(pending.email),
+    emailVerified: pending.emailVerified === true,
+    name: text(pending.name),
+    avatarUrl: text(pending.avatarUrl),
+  }
+}
 
 export const oauthController = controller('/oauth')
   /**
@@ -150,6 +168,8 @@ export const oauthController = controller('/oauth')
           'register',
           {
             email: userInfo.email,
+            // The provider's word on the address: the person registered is founded with it.
+            emailVerified: userInfo.emailVerified === true,
             name: userInfo.name,
             provider: userInfo.provider,
             providerId: userInfo.providerId,
@@ -217,13 +237,7 @@ export const oauthController = controller('/oauth')
 
     let user: Awaited<ReturnType<typeof registerWithOAuth>>['user']
     try {
-      const p = pending as any
-      ;({ user } = await registerWithOAuth(
-        { provider: p.provider, providerId: p.providerId, email: p.email, name: p.name, avatarUrl: p.avatarUrl },
-        body.orgName,
-        body.orgSlug,
-        body.username,
-      ))
+      ;({ user } = await registerWithOAuth(pendingAccount(pending), body.orgName, body.orgSlug, body.username))
       cookie[PENDING_COOKIE].set(clearedCookie(pendingCookieOptions))
     } catch (err: any) {
       // The account was not created (a taken slug, say): put the pending registration back so
