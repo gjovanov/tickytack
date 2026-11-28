@@ -5,6 +5,7 @@
  * tests are about who may ask, and make no network call.
  */
 import { describe, it, expect, beforeAll, afterAll, afterEach, spyOn } from 'bun:test'
+import { config } from 'config/src'
 import { createApp } from 'api/src/app'
 import { stripeService } from 'services/src/biz/stripe.service'
 import { caller, makeMember, makeOrg, makePerson, sessionClaims, sign, startDb, stopDb } from './support/multi-org'
@@ -13,11 +14,21 @@ const app: any = createApp()
 const call = caller(app)
 const checkout = spyOn(stripeService, 'createCheckoutSession').mockResolvedValue({ url: 'https://checkout.test/session' } as any)
 const portal = spyOn(stripeService, 'createPortalSession').mockResolvedValue({ url: 'https://portal.test/session' } as any)
+const saved = { secretKey: config.stripe.secretKey, webhookSecret: config.stripe.webhookSecret, priceIds: { ...config.stripe.priceIds } }
 
-beforeAll(startDb)
+beforeAll(async () => {
+  // Configured to sell both plans (`canSell`): a key, the webhook's secret and a price each.
+  config.stripe.secretKey = 'sk_test_billing_policy'
+  config.stripe.webhookSecret = 'whsec_billing_policy'
+  Object.assign(config.stripe.priceIds, { pro: 'price_test_pro', business: 'price_test_business' })
+  await startDb()
+})
 afterAll(async () => {
   checkout.mockRestore()
   portal.mockRestore()
+  config.stripe.secretKey = saved.secretKey
+  config.stripe.webhookSecret = saved.webhookSecret
+  Object.assign(config.stripe.priceIds, saved.priceIds)
   await stopDb()
 })
 afterEach(() => {
@@ -85,5 +96,46 @@ describe('Checkout sells the paid plans only', () => {
       expect((await call('POST', '/api/stripe/checkout', { token, body: { planId } })).status).toBe(200)
     }
     expect(checkout.mock.calls.map(args => args[1])).toEqual(['pro', 'business'])
+  })
+})
+
+/**
+ * A plan is on sale only when Stripe is configured to sell it and to record the payment: the key,
+ * the webhook's signing secret, the plan's price. Production ran for months with none of the last
+ * two, and its page offered an upgrade that failed at Stripe.
+ */
+describe('Checkout sells only what Stripe can sell and record', () => {
+  it('answers 503 billing_unavailable without the price or without the webhook secret, and asks Stripe nothing', async () => {
+    const { token } = await sessionAs('billing-off', 'admin')
+    try {
+      config.stripe.priceIds.business = ''
+      const noPrice = await call('POST', '/api/stripe/checkout', { token, body: { planId: 'business' } })
+      expect(noPrice.status).toBe(503)
+      expect(await noPrice.json()).toMatchObject({ status: 503, code: 'billing_unavailable', message: 'Paid plans are not available yet.' })
+
+      config.stripe.webhookSecret = ''
+      expect((await call('POST', '/api/stripe/checkout', { token, body: { planId: 'pro' } })).status).toBe(503)
+    } finally {
+      config.stripe.priceIds.business = 'price_test_business'
+      config.stripe.webhookSecret = 'whsec_billing_policy'
+    }
+    expect(checkout).not.toHaveBeenCalled()
+  })
+
+  it('lists which plans can be bought', async () => {
+    const purchasable = async () => {
+      const { plans } = (await (await call('GET', '/api/stripe/plans')).json()) as { plans: Array<{ id: string; purchasable: boolean }> }
+      return Object.fromEntries(plans.map(p => [p.id, p.purchasable]))
+    }
+    expect(await purchasable()).toEqual({ free: false, pro: true, business: true })
+    try {
+      config.stripe.priceIds.business = ''
+      expect(await purchasable()).toEqual({ free: false, pro: true, business: false })
+      config.stripe.webhookSecret = ''
+      expect(await purchasable()).toEqual({ free: false, pro: false, business: false })
+    } finally {
+      config.stripe.priceIds.business = 'price_test_business'
+      config.stripe.webhookSecret = 'whsec_billing_policy'
+    }
   })
 })

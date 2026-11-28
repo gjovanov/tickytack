@@ -5,6 +5,7 @@ import swagger from '@elysiajs/swagger'
 import { connectDB } from 'db/src/connection'
 import logger from 'services/src/logger/logger'
 import { expireAbandonedSignups } from 'services/src/biz/identity/signup-expiry.service'
+import { canSell, PAID_PLAN_IDS } from 'services/src/biz/stripe.service'
 
 import { createApp } from './app'
 import { normalizeAddress, registerSocketAddress } from './client-address'
@@ -27,6 +28,14 @@ if (trusted.size === 0 && process.env.NODE_ENV === 'production') {
   logger.warn('TRUSTED_PROXIES is not set: rate limits key every client by its socket address, which behind a proxy is the proxy')
 } else {
   logger.info(`Rate limits: ${trusted.size} trusted proxy range(s) in TRUSTED_PROXIES`)
+}
+
+// Paid plans are on sale only when Stripe is configured to sell and record them (`canSell`).
+const onSale = PAID_PLAN_IDS.filter(canSell)
+if (onSale.length === 0) {
+  logger.warn('Billing is off: selling a plan needs STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and its STRIPE_PRICE_*')
+} else {
+  logger.info(`Billing: on sale ${onSale.join(', ')}`)
 }
 
 const app = api

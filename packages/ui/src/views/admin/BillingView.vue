@@ -74,8 +74,9 @@
             <v-list-item title="Team Reporting" :subtitle="plan.limits.teamReporting ? 'Yes' : 'No'" :prepend-icon="plan.limits.teamReporting ? 'mdi-check-circle' : 'mdi-close-circle'" />
             <v-list-item title="Invoicing" :subtitle="plan.limits.invoicing ? 'Yes' : 'No'" :prepend-icon="plan.limits.invoicing ? 'mdi-check-circle' : 'mdi-close-circle'" />
           </v-list>
+          <!-- On sale only when the server can sell it and record the payment (`canSell`). -->
           <v-btn
-            v-if="can.manageBilling && plan.id !== 'free' && plan.id !== currentPlan"
+            v-if="can.manageBilling && plan.purchasable && plan.id !== currentPlan"
             color="primary"
             block
             size="large"
@@ -95,6 +96,17 @@
             disabled
           >
             Current Plan
+          </v-btn>
+          <v-btn
+            v-else-if="can.manageBilling && plan.id !== 'free'"
+            data-testid="billing-not-on-sale"
+            variant="tonal"
+            block
+            size="large"
+            class="mt-4"
+            disabled
+          >
+            Not available yet
           </v-btn>
         </v-card>
       </v-col>

@@ -21,7 +21,8 @@ test.describe('Billing & Plan Limits', () => {
     await expect(page.getByText('Free', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Pro', { exact: true }).first()).toBeVisible()
     await expect(page.getByText('Business', { exact: true }).first()).toBeVisible()
-    // An admin may change the plan: no admins-only note, and an upgrade on offer.
+    // An admin may change the plan: no admins-only note, and an upgrade on offer. On offer only when
+    // Stripe can sell it: the API's env needs STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET, STRIPE_PRICE_PRO.
     await expect(page.getByTestId('billing-admins-only')).toHaveCount(0)
     await expect(page.getByRole('button', { name: /upgrade to pro/i })).toBeVisible()
   })

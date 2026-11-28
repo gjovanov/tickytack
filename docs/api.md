@@ -375,10 +375,16 @@ cookie, so a link from another site cannot make a signed-in visitor join its org
 
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
-| `GET` | `/stripe/plans` | public | The plans and their limits |
+| `GET` | `/stripe/plans` | public | The plans, their limits, and whether each is `purchasable` now |
 | `POST` | `/stripe/checkout` | admin (403 `not_allowed` otherwise) | Stripe Checkout for `{ planId }`, for the session's org |
 | `POST` | `/stripe/portal` | admin (403 `not_allowed` otherwise) | Stripe's billing portal for the session's org |
 | `POST` | `/stripe/webhook` | signed by Stripe | Subscription changes |
+
+A plan is on sale only when `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and its `STRIPE_PRICE_*`
+are all set. Without the webhook's secret no delivery verifies, and a customer would pay for a plan
+the org never gets. Checkout of a plan not on sale is **503** `billing_unavailable`, before anything
+reaches Stripe, and the server logs `Billing is off` at start when nothing is on sale. Unknown plans
+are **400**.
 
 ## Health
 

@@ -1,7 +1,7 @@
 import { t } from 'elysia'
 import { controller } from '../controller'
 import { config } from 'config/src'
-import { isPaidPlan, stripeService } from 'services/src/biz/stripe.service'
+import { canSell, isPaidPlan, stripeService } from 'services/src/biz/stripe.service'
 import { assertMayManageBilling } from 'services/src/biz/policy/roles'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
@@ -20,6 +20,10 @@ export const stripeController = controller('/stripe')
     // Stripe (not even the customer `createCheckoutSession` makes first).
     if (!isPaidPlan(body.planId)) {
       throw new BadRequestError(`Invalid plan: "${body.planId}". Valid plans: ${Object.keys(config.stripe.priceIds).join(', ')}`)
+    }
+    // Not configured to sell it (`canSell`): nothing reaches Stripe, and the page says so.
+    if (!canSell(body.planId)) {
+      return error(503, { message: 'Paid plans are not available yet.', status: 503, code: 'billing_unavailable' })
     }
     try {
       const result = await stripeService.createCheckoutSession(user.orgId, body.planId, user.email)

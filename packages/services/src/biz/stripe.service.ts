@@ -12,6 +12,18 @@ export function isPaidPlan(planId: string): planId is PaidPlanId {
   return Object.hasOwn(config.stripe.priceIds, planId)
 }
 
+/** The plans Stripe sells, configured or not. */
+export const PAID_PLAN_IDS = Object.keys(config.stripe.priceIds) as PaidPlanId[]
+
+/**
+ * Whether `planId` can be bought now: the API key, the webhook's signing secret and the plan's
+ * price are all configured. ⚠ The webhook secret too: without it no delivery verifies, and a
+ * customer would pay for a plan their org never gets (`handleWebhook` is what sets it).
+ */
+export function canSell(planId: PaidPlanId): boolean {
+  return !!(config.stripe.secretKey && config.stripe.webhookSecret && config.stripe.priceIds[planId])
+}
+
 /**
  * The fields a webhook's object is read for, in both places they have had. A payload is rendered
  * in the API version of the webhook ENDPOINT, not the SDK's (stripe-node 20: 2026-01-28.clover),
@@ -50,6 +62,12 @@ function subscriptionIdOf(invoice: InvoicePayload): string | null {
 
 export const stripeService = {
   async createCheckoutSession(orgId: string, planId: PaidPlanId, userEmail: string) {
+    // The price first: a plan Stripe cannot sell makes no customer there.
+    const priceId = config.stripe.priceIds[planId]
+    if (!priceId) {
+      throw new Error(`Stripe price ID not configured for plan "${planId}". Set STRIPE_PRICE_${planId.toUpperCase()} in .env`)
+    }
+
     const org = await Org.findById(orgId)
     if (!org) throw new Error('Organization not found')
 
@@ -58,11 +76,6 @@ export const stripeService = {
       const customer = await stripe.customers.create({ email: userEmail, metadata: { orgId, orgSlug: org.slug } })
       customerId = customer.id
       await Org.findByIdAndUpdate(orgId, { 'subscription.stripeCustomerId': customerId })
-    }
-
-    const priceId = config.stripe.priceIds[planId]
-    if (!priceId) {
-      throw new Error(`Stripe price ID not configured for plan "${planId}". Set STRIPE_PRICE_${planId.toUpperCase()} in .env`)
     }
 
     const session = await stripe.checkout.sessions.create({
@@ -145,7 +158,14 @@ export const stripeService = {
     return { received: true }
   },
 
+  /** Every plan, and whether it can be bought now (`canSell`): the page offers only those. */
   getPlans() {
-    return Object.values(PLANS).map(p => ({ id: p.id, name: p.name, price: p.price, limits: p.limits }))
+    return Object.values(PLANS).map(p => ({
+      id: p.id,
+      name: p.name,
+      price: p.price,
+      limits: p.limits,
+      purchasable: isPaidPlan(p.id) && canSell(p.id),
+    }))
   },
 }
