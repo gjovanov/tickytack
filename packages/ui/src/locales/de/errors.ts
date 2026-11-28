@@ -10,6 +10,7 @@ export default {
   accountInactive:
     'Dieses Konto ist nicht aktiv. Wenn Sie sich gerade registriert haben, verwenden Sie den Aktivierungslink in Ihrer E-Mail; andernfalls wenden Sie sich an den Administrator Ihrer Organisation.',
   sessionExpired: 'Ihre Sitzung ist abgelaufen. Bitte melden Sie sich erneut an.',
+  rateLimited: 'Zu viele Versuche. Bitte versuchen Sie es in {wait} erneut.',
   oauth: {
     state: 'Diese Anmeldung wurde nicht in diesem Browser gestartet oder hat zu lange gedauert. Bitte versuchen Sie es erneut.',
     no_access:

@@ -12,6 +12,30 @@ export default {
     noAccount: 'Noch kein Konto?',
     registerLink: 'Hier registrieren',
     registered: 'Registrierung erfolgreich. Bitte aktivieren Sie Ihr Konto über den Link in Ihrer E-Mail und melden Sie sich dann an.',
+    forgot: 'Passwort vergessen?',
+    passwordSet: 'Ihr Passwort ist festgelegt, und alle Geräte wurden abgemeldet. Melden Sie sich mit dem neuen Passwort an.',
+  },
+  forgot: {
+    title: 'Passwort vergessen',
+    intro: 'Geben Sie die E-Mail-Adresse Ihres Kontos ein. Wir senden einen Link, mit dem Sie ein neues Passwort festlegen.',
+    email: 'E-Mail',
+    submit: 'Link senden',
+    sent: 'Falls diese Adresse zu einem TickyTack-Konto gehört, haben wir einen Link zum Festlegen eines Passworts gesendet. Er ist 60 Minuten gültig.',
+    back: 'Zurück zur Anmeldung',
+  },
+  setPassword: {
+    menu: 'Passwort festlegen',
+    title: 'Passwort festlegen',
+    intro: 'Wählen Sie ein Passwort. Damit melden Sie sich bei all Ihren Organisationen an. Alle bei Ihrem Konto angemeldeten Geräte werden abgemeldet.',
+    submit: 'Passwort festlegen',
+    incomplete: 'Dieser Link ist unvollständig. Öffnen Sie den Link aus Ihrer E-Mail erneut oder fordern Sie einen neuen an.',
+    invalid: 'Dieser Link ist abgelaufen oder wurde bereits verwendet. Fordern Sie einen neuen an.',
+    newLink: 'Neuen Link anfordern',
+    linkSent: 'Wir haben einen Link an {email} gesendet. Öffnen Sie ihn, um Ihr Passwort festzulegen; er ist 60 Minuten gültig.',
+  },
+  signOutEverywhere: {
+    menu: 'Überall abmelden',
+    failed: 'Überall abmelden ist fehlgeschlagen. Es wurde nichts abgemeldet; bitte versuchen Sie es erneut.',
   },
   register: {
     title: 'Registrieren',
@@ -37,6 +61,6 @@ export default {
     mismatch: 'Die Passwörter stimmen nicht überein.',
     submit: 'Passwort ändern',
     changed: 'Ihr Passwort wurde geändert.',
-    note: 'Ihre anderen angemeldeten Tabs und Geräte arbeiten in ihrer Organisation weiter. Um dort die Organisation zu wechseln, melden Sie sich erneut an.',
+    note: 'Alle anderen Browser und Geräte, die bei Ihrem Konto angemeldet sind, werden abgemeldet. Dieser Browser bleibt angemeldet.',
   },
 }

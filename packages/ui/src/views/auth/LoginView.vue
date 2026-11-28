@@ -16,6 +16,16 @@
             >
               {{ $t('auth.login.registered') }}
             </v-alert>
+            <v-alert
+              v-if="passwordSet"
+              type="success"
+              variant="tonal"
+              density="compact"
+              class="mb-4"
+              data-testid="password-set"
+            >
+              {{ $t('auth.login.passwordSet') }}
+            </v-alert>
             <v-form ref="formRef" @submit.prevent="handleLogin">
               <!--
                 The organization is optional: a sign-in without it lands in the org this browser was
@@ -58,8 +68,11 @@
                 autocomplete="current-password"
                 class="mb-2"
               />
-              <div v-if="!showOrg" class="text-right mb-4">
-                <a href="#" class="text-body-2" data-testid="specific-org" @click.prevent="revealOrg">
+              <div class="d-flex flex-wrap justify-space-between ga-2 mb-4">
+                <router-link :to="{ name: 'auth.forgot-password' }" class="text-body-2" data-testid="forgot-password-link">
+                  {{ $t('auth.login.forgot') }}
+                </router-link>
+                <a v-if="!showOrg" href="#" class="text-body-2" data-testid="specific-org" @click.prevent="revealOrg">
                   {{ $t('auth.login.specificOrg') }}
                 </a>
               </div>
@@ -117,6 +130,7 @@ import { useAppStore } from '@/store/app'
 import { session } from '@/services/session'
 import { useI18n } from 'vue-i18n'
 import { useValidation } from '@/composables/useValidation'
+import { rateLimitedWait } from '@/services/rate-limited'
 
 const { t } = useI18n()
 const { rules } = useValidation()
@@ -131,6 +145,8 @@ const showOrg = ref(false)
 const loading = ref(false)
 const error = ref('')
 const registered = ref(false)
+// Back from an emailed set-password link: the new password is set, every session ended.
+const passwordSet = ref(false)
 
 const form = ref({
   username: '',
@@ -178,6 +194,7 @@ onMounted(() => {
     showOrg.value = true
   }
   registered.value = route.query.registered === '1'
+  passwordSet.value = route.query.password === 'set'
   const refusal = route.query.error
   if (typeof refusal === 'string') {
     const code = OAUTH_REFUSALS.includes(refusal) ? refusal : 'failed'
@@ -209,6 +226,7 @@ function refusal(err) {
     return t('errors.ambiguousLogin')
   }
   if (code === 'account_inactive') return t('errors.accountInactive')
+  if (status === 429) return t('errors.rateLimited', { wait: rateLimitedWait(err) })
   if (status === 401 || status === 400 || status === 422) return t('errors.loginFailed')
   return t('errors.generic')
 }
@@ -220,6 +238,7 @@ async function handleLogin() {
   loading.value = true
   error.value = ''
   registered.value = false
+  passwordSet.value = false
   try {
     const answer = await appStore.login(form.value.username, form.value.password, orgSlug())
     const pendingInvite = sessionStorage.getItem('ttt_invite_code')

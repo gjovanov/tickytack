@@ -60,8 +60,8 @@
 /**
  * Change your own password, proving the current one. The new one is yours, which is what founding
  * or joining another organization asks for (it may equal the old one, if you chose that yourself).
- * This tab carries on with a fresh token; other tabs and devices keep their organization and sign
- * in again to switch.
+ * This tab carries on with a fresh token, and this browser's other tabs after their next refresh;
+ * every other browser and device is signed out.
  */
 import { ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'

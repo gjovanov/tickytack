@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import httpClient from '@/services/http-client'
+import httpClient, { refreshSession } from '@/services/http-client'
 import { decodeClaims, session } from '@/services/session'
 import {
   getInitialLocale,
@@ -43,6 +43,14 @@ export interface OrgChoice {
   current: boolean
 }
 
+/** The person's own sign-in, for the account menu ("Change password" or "Set a password"). */
+export interface AccountInfo {
+  email: string
+  emailVerified: boolean
+  hasPassword: boolean
+  hasOwnCredential: boolean
+}
+
 /** What every sign-in answers: a session in an org, or the org picker. */
 export interface SignInAnswer {
   token: string
@@ -69,6 +77,8 @@ interface AppState {
    * dates from before multi-org); signing in again opens the person's other orgs.
    */
   orgMenu: { loaded: boolean; person: boolean; linked: boolean }
+  /** The person behind this tab's session, as `/auth/me` has it; null without a person. */
+  account: AccountInfo | null
   /** The Change password dialog (account menu, or a refusal that asks for it). */
   passwordDialog: boolean
 }
@@ -85,9 +95,20 @@ export const useAppStore = defineStore('app', {
     currentOrg: null,
     orgs: [],
     orgMenu: { loaded: false, person: false, linked: false },
+    account: null,
     passwordDialog: false,
   }),
   actions: {
+    /** Nothing of the session stays in the store (after a sign-out). */
+    forgetSession() {
+      this.auth.user = null
+      this.auth.token = null
+      this.currentOrg = null
+      this.orgs = []
+      this.orgMenu = { loaded: false, person: false, linked: false }
+      this.account = null
+      this.passwordDialog = false
+    },
     /** Keep what a sign-in answered, for THIS tab. */
     applySignIn(data: SignInAnswer): SignInAnswer {
       session().setSession(data.token)
@@ -157,6 +178,7 @@ export const useAppStore = defineStore('app', {
         this.auth.user = data.user
         this.auth.token = session().getToken() || null
         this.currentOrg = data.org
+        this.account = data.account ?? null
         return data
       } catch {
         // A 401 has already signed this tab out (http-client); anything else leaves it as it is.
@@ -194,24 +216,57 @@ export const useAppStore = defineStore('app', {
     },
     /**
      * Change the person's password, proving the current one. THIS tab carries on: the answer is a
-     * fresh token for it (same org, or still choosing one). The person's other tabs and devices
-     * keep their org, and sign in again to switch, found or join.
+     * fresh token for it (same org, or still choosing one), and this browser's other tabs carry
+     * on after their next refresh. Every other browser and device is signed out.
      */
     async changePassword(currentPassword: string, newPassword: string) {
+      // "This browser" is the family of the tab's token, so first make it the cookie's: a tab can
+      // still hold the previous family's for 15 minutes after another sign-in in this browser.
+      await refreshSession()
       const { data } = await httpClient.post('/auth/password', { currentPassword, newPassword })
       session().setSession(data.token)
       this.auth.token = data.token
+      if (this.account) this.account = { ...this.account, hasPassword: true, hasOwnCredential: true }
       return data
     },
-    /** Sign out here and in this browser's other tabs of the same person. */
+    /**
+     * "Set a password", for a person who has none (they sign in with a provider): a link to their
+     * own address, the same one "Forgot password?" sends. Answers the address it went to.
+     */
+    async requestPasswordLink(): Promise<{ email: string }> {
+      const { data } = await httpClient.post('/auth/password/link', { locale: this.locale })
+      return data
+    },
+    /** "Forgot password?": the same answer whether or not the address has an account. */
+    async forgotPassword(email: string): Promise<void> {
+      await httpClient.post('/auth/password/forgot', { email, locale: this.locale })
+    },
+    /**
+     * Set the password with the token of an emailed link. Every session of the person ends with
+     * it, this browser's too, so this tab signs out and the person signs in with the new password.
+     */
+    async setPasswordWithLink(token: string, password: string): Promise<{ email: string }> {
+      const { data } = await httpClient.post('/auth/password/set', { token, password })
+      await session().logoutEverywhere()
+      this.forgetSession()
+      return data
+    },
+    /**
+     * Sign out this browser: the server ends its refresh session, so every tab of it is signed
+     * out (the same person's tabs here at once, by broadcast).
+     */
     async logout() {
-      await session().logoutEverywhere(() => httpClient.post('/auth/logout'))
-      this.auth.user = null
-      this.auth.token = null
-      this.currentOrg = null
-      this.orgs = []
-      this.orgMenu = { loaded: false, person: false, linked: false }
-      this.passwordDialog = false
+      await session().logoutEverywhere(() => httpClient.delete('/auth/refresh'))
+      this.forgetSession()
+    },
+    /**
+     * Sign out everywhere: every browser and device of the person. Only once the server has done
+     * it is this browser signed out; if it fails, nothing is, and the caller says so.
+     */
+    async logoutAll() {
+      await httpClient.post('/auth/logout-all')
+      await session().logoutEverywhere()
+      this.forgetSession()
     },
     toggleTheme() {
       this.theme = this.theme === 'light' ? 'dark' : 'light'

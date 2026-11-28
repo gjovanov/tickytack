@@ -72,6 +72,19 @@ export const routes = [
             component: () => import('@/views/auth/ActivateView.vue'),
             meta: { public: true },
           },
+          {
+            path: 'forgot-password',
+            name: 'auth.forgot-password',
+            component: () => import('@/views/auth/ForgotPasswordView.vue'),
+            meta: { public: true },
+          },
+          {
+            // The emailed link: `/auth/set-password#token=…`.
+            path: 'set-password',
+            name: 'auth.set-password',
+            component: () => import('@/views/auth/SetPasswordView.vue'),
+            meta: { public: true },
+          },
         ],
       },
       {

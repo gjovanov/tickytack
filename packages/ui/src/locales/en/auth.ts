@@ -12,6 +12,30 @@ export default {
     noAccount: "Don't have an account?",
     registerLink: 'Register here',
     registered: 'Registration successful. Check your email to activate your account, then sign in.',
+    forgot: 'Forgot password?',
+    passwordSet: 'Your password is set, and every device was signed out. Sign in with your new password.',
+  },
+  forgot: {
+    title: 'Forgot password',
+    intro: 'Enter the email address of your account, and we send it a link to set a new password.',
+    email: 'Email',
+    submit: 'Send link',
+    sent: 'If this address belongs to a TickyTack account, we have sent it a link to set a password. It expires in 60 minutes.',
+    back: 'Back to sign in',
+  },
+  setPassword: {
+    menu: 'Set a password',
+    title: 'Set your password',
+    intro: 'Choose a password. It signs you in to all your organizations. Every device signed in to your account is signed out.',
+    submit: 'Set password',
+    incomplete: 'This link is incomplete. Open the link from your email again, or ask for a new one.',
+    invalid: 'This link has expired or was already used. Ask for a new one.',
+    newLink: 'Ask for a new link',
+    linkSent: 'We sent a link to {email}. Open it to set your password; it expires in 60 minutes.',
+  },
+  signOutEverywhere: {
+    menu: 'Sign out everywhere',
+    failed: 'Could not sign out everywhere. Nothing was signed out; please try again.',
   },
   register: {
     title: 'Register',
@@ -37,6 +61,6 @@ export default {
     mismatch: 'The passwords do not match.',
     submit: 'Change password',
     changed: 'Your password was changed.',
-    note: 'Your other signed-in tabs and devices keep working in their organization. To switch organizations there, sign in again.',
+    note: 'Every other browser and device signed in to your account is signed out. This browser stays signed in.',
   },
 }

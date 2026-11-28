@@ -111,8 +111,16 @@
         <v-list density="compact">
           <v-list-item :title="appStore.fullName" :subtitle="appStore.auth.user?.email" />
           <v-divider />
+          <!-- A person without a password (they sign in with a provider) sets one by email link. -->
           <v-list-item
-            v-if="appStore.isPerson"
+            v-if="appStore.isPerson && appStore.account?.hasPassword === false"
+            :title="$t('auth.setPassword.menu')"
+            prepend-icon="mdi-lock-plus-outline"
+            data-testid="set-password-link"
+            @click="handleSetPassword"
+          />
+          <v-list-item
+            v-else-if="appStore.isPerson"
             :title="$t('auth.password.menu')"
             prepend-icon="mdi-lock-reset"
             data-testid="change-password"
@@ -121,7 +129,14 @@
           <v-list-item
             :title="$t('common.actions.logout')"
             prepend-icon="mdi-logout"
+            data-testid="logout"
             @click="handleLogout"
+          />
+          <v-list-item
+            :title="$t('auth.signOutEverywhere.menu')"
+            prepend-icon="mdi-logout-variant"
+            data-testid="logout-everywhere"
+            @click="handleLogoutAll"
           />
         </v-list>
       </v-menu>
@@ -150,9 +165,11 @@
 
 <script setup>
 import { useRouter } from 'vue-router'
+import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/store/app'
 import { useSnackbar } from '@/composables/useSnackbar'
 import { usePermissions } from '@/composables/usePermissions'
+import { rateLimitedWait } from '@/services/rate-limited'
 import OrgSwitcher from '@/components/orgs/OrgSwitcher.vue'
 import ChangePasswordDialog from '@/components/account/ChangePasswordDialog.vue'
 
@@ -160,9 +177,30 @@ const appStore = useAppStore()
 const router = useRouter()
 const snackbar = useSnackbar()
 const can = usePermissions()
+const { t } = useI18n()
 
 async function handleLogout() {
   await appStore.logout()
   router.push({ name: 'auth.login' })
+}
+
+/** Every browser and device of the person. If the server could not, nothing is signed out. */
+async function handleLogoutAll() {
+  try {
+    await appStore.logoutAll()
+    router.push({ name: 'auth.login' })
+  } catch {
+    snackbar.showError(t('auth.signOutEverywhere.failed'))
+  }
+}
+
+async function handleSetPassword() {
+  try {
+    const { email } = await appStore.requestPasswordLink()
+    snackbar.showSnackbar(t('auth.setPassword.linkSent', { email }), 'success', 8000)
+  } catch (err) {
+    const wait = rateLimitedWait(err)
+    snackbar.showError(wait ? t('errors.rateLimited', { wait }) : t('errors.generic'))
+  }
 }
 </script>

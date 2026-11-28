@@ -3,7 +3,13 @@
  * Every tab has its own sessionStorage; localStorage is shared by the browser.
  */
 import { describe, expect, it } from 'bun:test'
-import { createSession, decodeClaims, type KeyValueStore, type SessionChannel } from '../../ui/src/services/session'
+import {
+  createSession,
+  decodeClaims,
+  expiresWithin,
+  type KeyValueStore,
+  type SessionChannel,
+} from '../../ui/src/services/session'
 
 class MemoryStore implements KeyValueStore {
   data = new Map<string, string>()
@@ -80,10 +86,11 @@ describe('per-tab session', () => {
     expect(shared.getItem('ttt_user')).toBeNull()
   })
 
-  it('an expired or unreadable default is not adopted', () => {
+  it('an expired default is adopted (it names the org the refresh renews), an unreadable one is not', () => {
     const { shared, openTab } = browser()
-    shared.setItem('ttt_token', ann(ORG_A, { exp: Math.floor(Date.now() / 1000) - 60 }))
-    expect(openTab().api.getToken()).toBe('')
+    const expired = ann(ORG_A, { exp: Math.floor(Date.now() / 1000) - 60 })
+    shared.setItem('ttt_token', expired)
+    expect(openTab().api.getToken()).toBe(expired)
     shared.setItem('ttt_token', 'not-a-jwt')
     expect(openTab().api.getToken()).toBe('')
   })
@@ -108,7 +115,7 @@ describe('per-tab session', () => {
     const second = openTab()
     second.api.setSession(ann(ORG_B))
 
-    expect(first.api.recoverFrom401(ann(ORG_A))).toBe(false)
+    expect(first.api.signOutTab(ann(ORG_A))).toBe(true)
     expect(first.api.getToken()).toBe('')
     expect(second.api.getToken()).toBe(ann(ORG_B))
     // The signed-out tab does not slide into the other tab's org on its next read.
@@ -119,43 +126,66 @@ describe('per-tab session', () => {
     expect(first.api.getToken()).toBe(ann(ORG_A))
   })
 
-  it('after a 401 a tab takes over only the same person, same org, different token', () => {
-    const fresh = jwt({ id: `ann-${ORG_A}`, orgId: ORG_A, role: 'admin', iid: 'ann', n: 2 })
+  it('a refresh replaces the tab’s token, and the new-tab default when it was the same', () => {
+    const { shared, openTab } = browser()
+    const tab = openTab()
+    tab.api.setSession(ann(ORG_A))
+    const renewed = ann(ORG_A, { n: 2 })
+    expect(tab.api.replaceToken(ann(ORG_A), renewed)).toBe(true)
+    expect(tab.api.getToken()).toBe(renewed)
+    expect(shared.getItem('ttt_token')).toBe(renewed)
 
-    const same = browser()
-    const t1 = same.openTab()
-    t1.api.setSession(ann(ORG_A))
-    same.shared.setItem('ttt_token', fresh)
-    expect(t1.api.recoverFrom401(ann(ORG_A))).toBe(true)
-    expect(t1.api.getToken()).toBe(fresh)
-
-    const otherOrg = browser()
-    const t2 = otherOrg.openTab()
-    t2.api.setSession(ann(ORG_A))
-    otherOrg.shared.setItem('ttt_token', ann(ORG_B))
-    expect(t2.api.recoverFrom401(ann(ORG_A))).toBe(false)
-    expect(t2.api.getToken()).toBe('')
-
-    const otherPerson = browser()
-    const t3 = otherPerson.openTab()
-    t3.api.setSession(ann(ORG_A))
-    otherPerson.shared.setItem('ttt_token', bob(ORG_A))
-    expect(t3.api.recoverFrom401(ann(ORG_A))).toBe(false)
-    expect(t3.api.getToken()).toBe('')
-
-    const pickerOnly = browser()
-    const t4 = pickerOnly.openTab()
-    t4.api.setSession(ann(ORG_A))
-    pickerOnly.shared.setItem('ttt_token', jwt({ type: 'identity', iid: 'ann' }))
-    expect(t4.api.recoverFrom401(ann(ORG_A))).toBe(false)
+    // Another tab is the default: it stays the default.
+    const other = openTab()
+    other.api.setSession(ann(ORG_B))
+    expect(tab.api.replaceToken(renewed, ann(ORG_A, { n: 3 }))).toBe(true)
+    expect(shared.getItem('ttt_token')).toBe(ann(ORG_B))
+    // A refresh never moves "the org this browser was last in".
+    expect(tab.api.lastOrgId()).toBe(ORG_B)
   })
 
-  it('a 401 for a token the tab no longer holds changes nothing', () => {
+  it('a refresh that finishes after the tab moved on changes nothing', () => {
     const { openTab } = browser()
     const tab = openTab()
     tab.api.setSession(ann(ORG_B))
-    expect(tab.api.recoverFrom401(ann(ORG_A))).toBe(true)
+    expect(tab.api.replaceToken(ann(ORG_A), ann(ORG_A, { n: 2 }))).toBe(false)
     expect(tab.api.getToken()).toBe(ann(ORG_B))
+    // Nor after it signed out.
+    tab.api.signOutTab(ann(ORG_B))
+    expect(tab.api.replaceToken(ann(ORG_B), ann(ORG_B, { n: 2 }))).toBe(false)
+    expect(tab.api.getToken()).toBe('')
+    expect(tab.api.replaceToken('', ann(ORG_B))).toBe(false)
+  })
+
+  it('a refused refresh for a token the tab no longer holds signs nothing out', () => {
+    const { openTab } = browser()
+    const tab = openTab()
+    tab.api.setSession(ann(ORG_B))
+    expect(tab.api.signOutTab(ann(ORG_A))).toBe(false)
+    expect(tab.api.getToken()).toBe(ann(ORG_B))
+  })
+
+  it('a signed-out tab does not adopt the new-tab default again, until it signs in', () => {
+    const { openTab } = browser()
+    const first = openTab()
+    first.api.setSession(ann(ORG_A))
+    const second = openTab()
+    expect(second.api.getToken()).toBe(ann(ORG_A))
+    expect(second.api.signOutTab(ann(ORG_A))).toBe(true)
+    // Its token was the default too, and is no better than its own: gone.
+    expect(openTab().api.getToken()).toBe('')
+    first.api.publish()
+    expect(second.api.getToken()).toBe('')
+  })
+
+  it('knows when a token is about to expire; one without exp always is', () => {
+    const now = 1_000_000_000_000
+    const at = (seconds: number) => ann(ORG_A, { exp: Math.floor(now / 1000) + seconds })
+    expect(expiresWithin(at(600), 30_000, now)).toBe(false)
+    expect(expiresWithin(at(20), 30_000, now)).toBe(true)
+    expect(expiresWithin(at(-5), 30_000, now)).toBe(true)
+    expect(expiresWithin(ann(ORG_A), 30_000, now)).toBe(true)
+    expect(expiresWithin('garbage', 30_000, now)).toBe(true)
   })
 
   it('logout clears this tab and the default, keeps the last org, and signs out the same person elsewhere', async () => {

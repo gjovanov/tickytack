@@ -9,6 +9,7 @@ export default {
   accountInactive:
     "This account is not active. If you just registered, use the activation link in your email; otherwise ask your organization's administrator.",
   sessionExpired: 'Your session has expired. Please login again.',
+  rateLimited: 'Too many attempts. Please try again in {wait}.',
   oauth: {
     state: 'This sign-in was not started in this browser, or it took too long. Please try again.',
     no_access:
