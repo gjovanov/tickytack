@@ -185,22 +185,25 @@ export async function createOrgForPerson(
  */
 export async function createMembership(identity: IIdentity, org: IOrg, role: UserRole): Promise<IUser> {
   try {
-    return await User.create({
-      email: identity.email,
-      username: await freeUsername(org._id, await preferredUsername(identity)),
-      password: identity.password,
-      identityId: identity._id,
-      firstName: identity.firstName,
-      lastName: identity.lastName,
-      role,
-      orgId: org._id,
-      isActive: true,
-      oauthProviders: (identity.oauthProviders ?? [])
-        .filter((l) => l.verified)
-        .map((l) => ({ provider: l.provider, providerId: l.providerId })),
-    })
-  } catch (err: any) {
-    if (err?.code === 11000) throw new IdentityError('already_member')
+    return await withFreeUsername(org._id, await preferredUsername(identity), (username) =>
+      User.create({
+        email: identity.email,
+        username,
+        password: identity.password,
+        identityId: identity._id,
+        firstName: identity.firstName,
+        lastName: identity.lastName,
+        role,
+        orgId: org._id,
+        isActive: true,
+        oauthProviders: (identity.oauthProviders ?? [])
+          .filter((l) => l.verified)
+          .map((l) => ({ provider: l.provider, providerId: l.providerId })),
+      }),
+    )
+  } catch (err) {
+    // The address is a member of this org already (a username clash was retried before).
+    if (isDuplicateKey(err) && !isUsernameClash(err)) throw new IdentityError('already_member')
     throw err
   }
 }
@@ -208,8 +211,12 @@ export async function createMembership(identity: IIdentity, org: IOrg, role: Use
 /** The name the person already goes by in another org, else their address's local part. */
 async function preferredUsername(identity: IIdentity): Promise<string> {
   const other = await User.findOne({ identityId: identity._id }, { username: 1 }).sort({ createdAt: 1 }).lean().exec()
-  const base = other?.username || identity.email.split('@')[0]
-  const cleaned = base.toLowerCase().replace(/[^a-z0-9._-]/g, '').slice(0, 30)
+  return usernameBase(other?.username || identity.email.split('@')[0])
+}
+
+/** A username made of `text`: lowercase letters, digits and `._-`, spaces as `_`, 3 to 30 long. */
+export function usernameBase(text: string): string {
+  const cleaned = text.trim().toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9._-]/g, '').slice(0, 30)
   return cleaned.length >= 3 ? cleaned : (cleaned || 'user').padEnd(3, '_')
 }
 
@@ -220,4 +227,32 @@ async function freeUsername(orgId: unknown, base: string): Promise<string> {
     if (!(await User.exists({ orgId, username: candidate }).exec())) return candidate
   }
   return `${base}-${randomBytes(3).toString('hex')}`
+}
+
+/**
+ * Insert a membership under the first username free in its org: `base`, `base2`, `base3`…
+ *
+ * ⚠ The unique index (`username` + `orgId`) decides, not the look-up before the insert: of two
+ * joins racing for one name, both find it free, one insert wins, and the other takes the next free
+ * name and inserts again, rather than failing the join. After three such clashes a random suffix
+ * ends it. Any other duplicate (the address is in the org already) is thrown as it came.
+ */
+export async function withFreeUsername<T>(orgId: unknown, base: string, insert: (username: string) => Promise<T>): Promise<T> {
+  for (let attempt = 1; ; attempt++) {
+    const username = attempt <= 3 ? await freeUsername(orgId, base) : `${base}-${randomBytes(3).toString('hex')}`
+    try {
+      return await insert(username)
+    } catch (err) {
+      if (!isUsernameClash(err) || attempt >= 6) throw err
+    }
+  }
+}
+
+function isDuplicateKey(err: unknown): err is { code: 11000; keyPattern?: object; keyValue?: object } {
+  return typeof err === 'object' && err !== null && (err as { code?: unknown }).code === 11000
+}
+
+/** A duplicate key on the username (the server reports the index it hit). */
+function isUsernameClash(err: unknown): boolean {
+  return isDuplicateKey(err) && ('username' in (err.keyPattern ?? {}) || 'username' in (err.keyValue ?? {}))
 }

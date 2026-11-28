@@ -12,7 +12,7 @@ import {
   IdentityError,
   linkProviderToIdentity,
 } from './identity/identity.service'
-import { createMembership, credentialRefusalSigningInWith } from './identity/account.service'
+import { createMembership, credentialRefusalSigningInWith, usernameBase, withFreeUsername } from './identity/account.service'
 import { landInOrg, type LoginResult } from './identity/login.service'
 import { invitedRole } from './policy/invites'
 import { assertSeatAvailable, SeatLimitError, withNewSeat } from './policy/seats'
@@ -359,8 +359,15 @@ function namesOf(info: OAuthUserInfo) {
   return { name, firstName: parts[0] || name, lastName: parts.slice(1).join(' ') || name }
 }
 
-const generatedUsername = (name: string) =>
-  `${name.toLowerCase().replace(/\s+/g, '_').replace(/[^a-z0-9_]/g, '')}_${Date.now().toString(36).slice(-4)}`
+/**
+ * The username a new member gets from a provider sign-in: their name (`ada_lovelace`), else, when
+ * it holds too few letters or digits for one (a name in another script), their address's local
+ * part. A name taken in the org gets the next free number (`withFreeUsername`).
+ */
+function usernameFor(name: string, address: string): string {
+  const fromName = usernameBase(name)
+  return fromName.replace(/[^a-z0-9]/g, '').length >= 3 ? fromName : usernameBase(address.split('@')[0])
+}
 
 function checkedInfo(info: OAuthUserInfo) {
   const provider = String(info.provider)
@@ -522,17 +529,19 @@ export async function getOrCreateUser(
           person = created
         }
         user = await withNewSeat(org._id, () =>
-          User.create({
-            email: created ? address : info.email,
-            username: generatedUsername(name),
-            firstName,
-            lastName,
-            role,
-            orgId: org._id,
-            ...(created ? { identityId: created._id } : {}),
-            isActive: true,
-            oauthProviders: [{ provider, providerId }],
-          }),
+          withFreeUsername(org._id, usernameFor(name, address), (username) =>
+            User.create({
+              email: created ? address : info.email,
+              username,
+              firstName,
+              lastName,
+              role,
+              orgId: org._id,
+              ...(created ? { identityId: created._id } : {}),
+              isActive: true,
+              oauthProviders: [{ provider, providerId }],
+            }),
+          ),
         )
       }
     } catch (err) {
