@@ -14,10 +14,14 @@ import { Identity, Session, User } from 'db/src/models'
  * the token's claims: a role change applies without a new token.
  *
  * Positive answers are cached in-process for `ttlMs` (30 s), keyed by membership, person, version
- * and family, and the cache is bounded. So a deactivation or a role change made anywhere takes
- * effect within 30 s on every route (at once on a refresh, which never uses this cache), and the
- * changes this process makes itself (sign out, sign out everywhere, password change or set) evict
- * their entries at once.
+ * and family, and the cache is bounded. So a change made behind the API's back (a script, the
+ * database) takes effect within 30 s on every route (at once on a refresh, which never uses this
+ * cache). The changes the API makes itself evict their entries, so they apply to the very next
+ * request: sign out, sign out everywhere, a password changed or set (by link or by an admin), and
+ * a membership's role changed, switched off or on, or deleted (`user.controller.ts`).
+ *
+ * ⚠ An eviction also stops the lookups running at that moment from being cached: one that read the
+ * database just before the change would otherwise keep the old answer for another 30 s.
  *
  * ⚠ SINGLE REPLICA. The cache, like the rate limiter, lives in this process. TickyTack runs one
  * replica (`replicas: 1` in tickytack-deploy). With more, an eviction reaches only the replica
@@ -70,6 +74,8 @@ export function createSessionValidator(
   const maxEntries = opts.maxEntries ?? 10_000
   const now = opts.now ?? Date.now
   const cache = new Map<string, Entry>()
+  // Moves on with every eviction. A lookup caches its answer only if none happened while it read.
+  let evictions = 0
 
   const keyOf = (c: TokenClaims) =>
     c.type === 'identity' ? `i|${c.iid}|${c.tv ?? 0}|${c.sid ?? ''}` : `u|${c.id}|${c.iid ?? ''}|${c.tv ?? 0}|${c.sid ?? ''}`
@@ -137,8 +143,9 @@ export function createSessionValidator(
       const hit = cache.get(key)
       if (hit && hit.expiresAt > now()) return hit.value
       if (hit) cache.delete(key)
+      const seen = evictions
       const value = await lookup(claims)
-      if (value) {
+      if (value && evictions === seen) {
         remember(key, {
           value,
           expiresAt: now() + ttlMs,
@@ -150,15 +157,19 @@ export function createSessionValidator(
       return value
     },
     forgetPerson(iid) {
+      evictions++
       for (const [k, e] of cache) if (e.iid === iid) cache.delete(k)
     },
     forgetUser(userId) {
+      evictions++
       for (const [k, e] of cache) if (e.userId === userId) cache.delete(k)
     },
     forgetFamily(sid) {
+      evictions++
       for (const [k, e] of cache) if (e.sid === sid) cache.delete(k)
     },
     clear() {
+      evictions++
       cache.clear()
     },
     get size() {

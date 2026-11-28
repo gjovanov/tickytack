@@ -250,3 +250,22 @@ export async function keepFamilyAtVersion(familyId: string, identityId: string, 
   ).exec()
   return res.matchedCount > 0
 }
+
+/**
+ * A new password: the sessions of the person (or of an unlinked membership) end everywhere. A
+ * person's `tokenVersion` has moved on with the password (`tokenVersion` is the new one), which
+ * already ends every token and family they hold at its next use; revoking the families says why.
+ *
+ * `keep`: the family of the session the person did it from THEMSELVES (changing their password, or
+ * setting their own as an admin): kept, at the new version, so that browser carries on after one
+ * refresh. Returns how many families were revoked.
+ */
+export async function endSessionsForNewPassword(
+  principal: { identityId: string; tokenVersion: number } | { userId: string },
+  reason: SessionRevokedReason,
+  keep?: string,
+): Promise<number> {
+  const revoked = await revokeFamiliesOf(principal, reason, { except: keep })
+  if (keep && 'identityId' in principal) await keepFamilyAtVersion(keep, principal.identityId, principal.tokenVersion)
+  return revoked
+}

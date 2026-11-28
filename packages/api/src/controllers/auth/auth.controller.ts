@@ -11,7 +11,7 @@ import { landInOrg, login, orgList, reissueSession, switchOrg } from 'services/s
 import { asIdentityClaims, membershipsOf, tokenize } from 'services/src/biz/identity/session.service'
 import { invitedRole } from 'services/src/biz/policy/invites'
 import { activationPendingUntil, assertSeatAvailable, withNewSeat } from 'services/src/biz/policy/seats'
-import { keepFamilyAtVersion, revokeFamiliesOf } from 'services/src/biz/identity/refresh-session.service'
+import { endSessionsForNewPassword } from 'services/src/biz/identity/refresh-session.service'
 import { config } from 'config/src'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
@@ -314,9 +314,7 @@ export const authController = new Elysia({ prefix: '/auth' })
       rateLimitHeaders(set.headers, security.limiter.hit('password-change', `p:${person.iid}`))
       const identity = await changePassword(person as Person, body.currentPassword, body.newPassword)
       const iid = String(identity._id)
-      const sid: string | undefined = presented?.sid
-      await revokeFamiliesOf({ identityId: iid }, 'password_changed', { except: sid })
-      if (sid) await keepFamilyAtVersion(sid, iid, identity.tokenVersion ?? 0)
+      await endSessionsForNewPassword({ identityId: iid, tokenVersion: identity.tokenVersion ?? 0 }, 'password_changed', presented?.sid)
       security.validator.forgetPerson(iid)
       const session = user ? await reissueSession(user as UserTokenized, identity) : null
       if (session) return sessionAnswer(ctx as AnswerContext, session.claims, session.org, 'continue')

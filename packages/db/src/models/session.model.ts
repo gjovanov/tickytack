@@ -25,6 +25,7 @@ export type SessionRevokedReason =
   | 'sign_out_everywhere'
   | 'password_changed'
   | 'password_set'
+  | 'password_set_by_admin'
   | 'reuse'
   | 'replaced'
   | 'ended'

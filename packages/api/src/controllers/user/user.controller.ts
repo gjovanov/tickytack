@@ -1,8 +1,10 @@
 import { Elysia, t } from 'elysia'
+import type { IUser } from 'db/src/models'
 import { userDao } from 'services/src/dao'
 import {
   adminActivated,
   applyAdminIdentityEdit,
+  type AppliedAdminEdit,
   createIdentity,
   discardIdentity,
   emailInUse,
@@ -10,12 +12,14 @@ import {
   IdentityError,
 } from 'services/src/biz/identity/identity.service'
 import { normalizeEmail } from 'services/src/biz/identity/email'
+import { endSessionsForNewPassword } from 'services/src/biz/identity/refresh-session.service'
 import {
   assertMayAddMember,
   assertMayChangeMember,
   assertMayDeleteMember,
   assertMayDeleteMembers,
   assertMayManageMembers,
+  isSelf,
   membershipChange,
 } from 'services/src/biz/policy/roles'
 import { applyMembershipChange, deleteMembership, precheckMembershipChange } from 'services/src/biz/policy/memberships'
@@ -23,6 +27,28 @@ import { assertSeatAvailable, withNewSeat } from 'services/src/biz/policy/seats'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
+import type { Security } from '../../security'
+
+/**
+ * The validity cache's entries for the member and their person (`session-validity.ts`): what was
+ * just written applies to their very next request, on every route, not within the cache's 30 s.
+ */
+function forgetSessionsOf(security: Security, member: Pick<IUser, '_id' | 'identityId'>) {
+  security.validator.forgetUser(String(member._id))
+  if (member.identityId) security.validator.forgetPerson(String(member.identityId))
+}
+
+/**
+ * A password the org set: the member's sessions end everywhere, as a set-password link's do. Set
+ * for yourself, `keep` is the session you did it from, and it carries on (as changing it does).
+ */
+function endSessionsForSetPassword(member: IUser, applied: AppliedAdminEdit, keep: string | undefined) {
+  const principal =
+    member.identityId && applied.tokenVersion !== undefined
+      ? { identityId: String(member.identityId), tokenVersion: applied.tokenVersion }
+      : { userId: String(member._id) }
+  return endSessionsForNewPassword(principal, keep ? 'password_changed' : 'password_set_by_admin', keep)
+}
 
 /**
  * A user as the API shows it: never the password hash, the encrypted Jira token or the provider
@@ -49,6 +75,9 @@ const DUPLICATE = 'User with this email or username already exists'
  *
  * Who may add, change or delete whom is `policy/roles.ts`; the last active admin and the plan's
  * seats are `policy/memberships.ts` and `policy/seats.ts`. Nothing here decides on its own.
+ *
+ * A change applies to the member's very next request: a role, a membership switched off or
+ * deleted. A password set here ends their sessions everywhere, as a set-password link does.
  */
 export const userController = new Elysia({ prefix: '/org/:orgId/user' })
   .get('/', async ({ params: { orgId } }) => {
@@ -134,7 +163,7 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
   )
   .put(
     '/:userId',
-    async ({ params: { orgId, userId }, body, user }) => {
+    async ({ params: { orgId, userId }, body, user, presented, security }) => {
       if (!user) throw new UnauthorizedError()
       assertMayManageMembers(user)
 
@@ -149,31 +178,45 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
       assertMayChangeMember(user, member, change)
       await precheckMembershipChange(orgId, member, change)
 
-      const { password, email, firstName, lastName, role: _role, isActive: _isActive, ...membership } = body
-      const applied = await applyAdminIdentityEdit(member, orgId, { password, email, firstName, lastName }, user.iid)
+      // ⚠ Whatever is written, and however this ends (a guard below may still refuse), the member's
+      // next request sees it.
+      try {
+        const { password, email, firstName, lastName, role: _role, isActive: _isActive, ...membership } = body
+        const applied = await applyAdminIdentityEdit(member, orgId, { password, email, firstName, lastName }, { iid: user.iid })
+        const keep = isSelf(user, member) ? presented?.sid : undefined
+        // A person's new password is theirs from that write on: their sessions end now, whatever
+        // follows.
+        if (applied.tokenVersion !== undefined) await endSessionsForSetPassword(member, applied, keep)
 
-      const updateData: Record<string, unknown> = { ...membership }
-      if (firstName !== undefined) updateData.firstName = firstName
-      if (lastName !== undefined) updateData.lastName = lastName
-      if (applied.passwordHash) updateData.password = applied.passwordHash
-      if (applied.email) updateData.email = applied.email
+        const updateData: Record<string, unknown> = { ...membership }
+        if (firstName !== undefined) updateData.firstName = firstName
+        if (lastName !== undefined) updateData.lastName = lastName
+        if (applied.passwordHash) updateData.password = applied.passwordHash
+        if (applied.email) updateData.email = applied.email
 
-      if (Object.keys(updateData).length) {
-        let edited: Awaited<ReturnType<typeof userDao.updateInOrg>>
-        try {
-          edited = await userDao.updateInOrg(userId, orgId, updateData)
-        } catch (err: any) {
-          if (err.code === 11000) throw new BadRequestError(DUPLICATE)
-          throw err
+        if (Object.keys(updateData).length) {
+          let edited: Awaited<ReturnType<typeof userDao.updateInOrg>>
+          try {
+            edited = await userDao.updateInOrg(userId, orgId, updateData)
+          } catch (err: any) {
+            if (err.code === 11000) throw new BadRequestError(DUPLICATE)
+            throw err
+          }
+          if (!edited) throw new NotFoundError('User not found')
         }
-        if (!edited) throw new NotFoundError('User not found')
-      }
 
-      // Role and active state last, held to the last-admin and seat guards (race-safe).
-      const updated = await applyMembershipChange(orgId, member, change)
-      if (!updated) throw new NotFoundError('User not found')
-      if (change.reactivate) await adminActivated(updated, orgId)
-      return shown(updated)
+        // A member not linked to a person yet: once the membership holds it, before anything that
+        // may still refuse.
+        if (applied.passwordHash && applied.tokenVersion === undefined) await endSessionsForSetPassword(member, applied, keep)
+
+        // Role and active state last, held to the last-admin and seat guards (race-safe).
+        const updated = await applyMembershipChange(orgId, member, change)
+        if (!updated) throw new NotFoundError('User not found')
+        if (change.reactivate) await adminActivated(updated, orgId)
+        return shown(updated)
+      } finally {
+        forgetSessionsOf(security, member)
+      }
     },
     {
       body: t.Object({
@@ -189,13 +232,18 @@ export const userController = new Elysia({ prefix: '/org/:orgId/user' })
       }),
     },
   )
-  .delete('/:userId', async ({ params: { orgId, userId }, user }) => {
+  .delete('/:userId', async ({ params: { orgId, userId }, user, security }) => {
     if (!user) throw new UnauthorizedError()
     assertMayDeleteMembers(user)
     const member = await userDao.findByIdInOrg(userId, orgId)
     if (!member) throw new NotFoundError('User not found')
     assertMayDeleteMember(user, member)
-    // The membership only: the person keeps their sign-in and their other orgs.
-    if (!(await deleteMembership(orgId, member))) throw new NotFoundError('User not found')
+    // The membership only: the person keeps their sign-in and their other orgs. Its sessions end
+    // at their next request; a refresh then offers the person's other orgs.
+    try {
+      if (!(await deleteMembership(orgId, member))) throw new NotFoundError('User not found')
+    } finally {
+      forgetSessionsOf(security, member)
+    }
     return { message: 'User deleted' }
   })

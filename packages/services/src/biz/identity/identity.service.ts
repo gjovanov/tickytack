@@ -256,6 +256,11 @@ export interface AppliedAdminEdit {
   /** The new hash, the same on the identity and every membership (the legacy copy). */
   passwordHash?: string
   email?: string
+  /**
+   * A password set on the PERSON: their `tokenVersion` after it, moved on in the same write, so
+   * every token and refresh family they hold is over at its next use. Unset for an unlinked user.
+   */
+  tokenVersion?: number
 }
 
 const changed = (next: string | undefined, current: string | undefined) =>
@@ -267,16 +272,20 @@ const changed = (next: string | undefined, current: string | undefined) =>
  * the identity and mirrored onto every membership. An unlinked user (before the migration) is
  * edited as before: the caller writes the returned values onto the user alone.
  *
- * `actorIid` is the person making the edit. Editing YOURSELF is not an admin acting on someone
+ * `actor.iid` is the person making the edit. Editing YOURSELF is not an admin acting on someone
  * else's credentials: it is allowed wherever else you work, and a password you set for yourself
  * is your own (`passwordSetBy: 'self'`).
+ *
+ * A password set here ends the person's sessions like a set-password link: `tokenVersion` moves on
+ * with the password, and the caller revokes the refresh families (`endSessionsForNewPassword`).
  */
 export async function applyAdminIdentityEdit(
   member: IUser,
   orgId: string,
   edit: AdminIdentityEdit,
-  actorIid?: string,
+  actor: { iid?: string } = {},
 ): Promise<AppliedAdminEdit> {
+  const actorIid = actor.iid
   const emailChange = edit.email !== undefined && normalizeEmail(edit.email) !== normalizeEmail(member.email)
   const nameChange = changed(edit.firstName, member.firstName) || changed(edit.lastName, member.lastName)
   if (!edit.password && !emailChange && !nameChange) return {}
@@ -304,6 +313,9 @@ export async function applyAdminIdentityEdit(
     Object.assign(set, { password: passwordHash, passwordSetBy: self ? 'self' : 'admin', passwordChangedAt: new Date() })
     if (self) update.$unset = { passwordSetByOrgId: 1 }
     else set.passwordSetByOrgId = orgId
+    // In the same write: a sign-in with the old password that races this one mints a session at
+    // the old version, which is over at its first use.
+    update.$inc = { tokenVersion: 1 }
     mirror.password = passwordHash
   }
   const email = emailChange ? normalizeEmail(edit.email!) : undefined
@@ -319,8 +331,11 @@ export async function applyAdminIdentityEdit(
       mirror[field] = edit[field]
     }
   }
+  let written: { tokenVersion?: number } | null
   try {
-    await Identity.updateOne({ _id: member.identityId }, update).exec()
+    written = await Identity.findOneAndUpdate({ _id: member.identityId }, update, { new: true, projection: { tokenVersion: 1 } })
+      .lean()
+      .exec()
   } catch (err: any) {
     if (err?.code === 11000) throw new IdentityError('email_taken')
     throw err
@@ -329,7 +344,7 @@ export async function applyAdminIdentityEdit(
   if (Object.keys(mirror).length) {
     await User.updateMany({ identityId: member.identityId, _id: { $ne: member._id } }, { $set: mirror }).exec()
   }
-  return { passwordHash, email }
+  return { passwordHash, email, tokenVersion: passwordHash && written ? (written.tokenVersion ?? 0) : undefined }
 }
 
 /**

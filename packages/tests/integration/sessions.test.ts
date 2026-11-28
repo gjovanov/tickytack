@@ -526,3 +526,139 @@ describe('every request checks the session, within 30 seconds', () => {
     expect(validator.size).toBe(2)
   })
 })
+
+describe('what the API changes applies to the very next request', () => {
+  // Pro: no seat or project limit gets in the way of switching members on, or of creating projects.
+  let lyra: any, admin: string
+  const member = (path: string) => `/api/org/${lyra._id}/user/${path}`
+  const edit = (id: unknown, body: Record<string, unknown>, token = admin) => call('PUT', member(String(id)), { token, body })
+  // A route that trusts the session check alone (`/auth/me` reads the membership again itself).
+  const projects = (token: string) => call('GET', `/api/org/${lyra._id}/project`, { token })
+
+  beforeAll(async () => {
+    lyra = await Org.create({
+      name: 'Lyra',
+      slug: 'lyra',
+      settings: { weekStartsOn: 1, workingHoursPerDay: 8 },
+      subscription: { plan: 'pro', status: 'active' },
+    })
+    const ava = await makePerson('ava@sess.test', 'ava-pass-1')
+    await makeMember(ava, lyra, { username: 'ava', role: 'admin' })
+    admin = (await signIn(browser(), 'ava', 'ava-pass-1')).token
+  })
+
+  it('a role an admin changes: the member’s next request has it, with the same token', async () => {
+    const lea = await makePerson('lea@sess.test', 'lea-pass-1')
+    const leaLyra = await makeMember(lea, lyra, { username: 'lea', role: 'member' })
+    const { token } = await signIn(browser(), 'lea', 'lea-pass-1')
+    const create = (key: string) => call('POST', `/api/org/${lyra._id}/project`, { token, body: { name: key, key } })
+    // Checked, and so cached, as a member.
+    await expectRefused(await create('LEA1'), 403, 'not_allowed')
+
+    expect((await edit(leaLyra._id, { role: 'manager' })).status).toBe(200)
+    expect((await create('LEA2')).status).toBe(200)
+    expect((await edit(leaLyra._id, { role: 'member' })).status).toBe(200)
+    await expectRefused(await create('LEA3'), 403, 'not_allowed')
+  })
+
+  it('a membership switched off is refused at its next request; switched on, the same token works', async () => {
+    const moe = await makePerson('moe@sess.test', 'moe-pass-1')
+    const moeLyra = await makeMember(moe, lyra, { username: 'moe' })
+    const { token } = await signIn(browser(), 'moe', 'moe-pass-1')
+    expect((await projects(token)).status).toBe(200)
+
+    expect((await edit(moeLyra._id, { isActive: false })).status).toBe(200)
+    await expectRefused(await projects(token), 401, 'session_expired')
+    expect((await edit(moeLyra._id, { isActive: true })).status).toBe(200)
+    expect((await projects(token)).status).toBe(200)
+  })
+
+  it('a membership deleted is refused at its next request', async () => {
+    const ned = await makePerson('ned@sess.test', 'ned-pass-1')
+    const nedLyra = await makeMember(ned, lyra, { username: 'ned' })
+    const { token } = await signIn(browser(), 'ned', 'ned-pass-1')
+    expect((await projects(token)).status).toBe(200)
+
+    expect((await call('DELETE', member(String(nedLyra._id)), { token: admin })).status).toBe(200)
+    await expectRefused(await projects(token), 401, 'session_expired')
+  })
+
+  it('a password an admin sets ends that person’s sessions everywhere, as a set-password link does', async () => {
+    const kai = await makePerson('kai@sess.test', 'kai-pass-1')
+    const kaiLyra = await makeMember(kai, lyra, { username: 'kai' })
+    const laptop = browser()
+    const phone = browser()
+    const a = await signIn(laptop, 'kai', 'kai-pass-1')
+    const b = await signIn(phone, 'kai', 'kai-pass-1')
+    expect((await projects(a.token)).status).toBe(200)
+
+    expect((await edit(kaiLyra._id, { password: 'set-by-ava-1' })).status).toBe(200)
+
+    // Every token at its next request, every refresh family now.
+    await expectRefused(await projects(a.token), 401, 'session_expired')
+    await expectRefused(await projects(b.token), 401, 'session_expired')
+    await expectRefused(await refresh(laptop, a.token, String(lyra._id)), 401, 'session_expired')
+    await expectRefused(await refresh(phone, b.token, String(lyra._id)), 401, 'session_expired')
+    const families = await Session.find({ identityId: kai._id }).lean()
+    expect(families.map((f) => f.revokedReason)).toEqual(['password_set_by_admin', 'password_set_by_admin'])
+    expect((await Identity.findById(kai._id).lean())!.tokenVersion).toBe(1)
+
+    // The admin is not signed out, and the person signs in with the new password.
+    expect((await projects(admin)).status).toBe(200)
+    await signIn(browser(), 'kai', 'set-by-ava-1')
+  })
+
+  it('a member not linked to a person yet: the same, through their refresh families', async () => {
+    const umaLyra = await makeMember(null, lyra, { email: 'uma@legacy.test', username: 'uma', password: 'uma-pass-1' })
+    const b = browser()
+    const { token, claims } = await signIn(b, 'uma', 'uma-pass-1')
+    expect(claims.iid).toBeUndefined()
+    expect((await projects(token)).status).toBe(200)
+
+    expect((await edit(umaLyra._id, { password: 'set-by-ava-2' })).status).toBe(200)
+    await expectRefused(await projects(token), 401, 'session_expired')
+    await expectRefused(await refresh(b, token, String(lyra._id)), 401, 'session_expired')
+    expect((await Session.findOne({ familyId: claims.sid }).lean())!.revokedReason).toBe('password_set_by_admin')
+  })
+
+  it('an admin who sets their own password here: signed out everywhere else, carries on here', async () => {
+    const zoe = await makePerson('zoe@sess.test', 'zoe-pass-1')
+    const zoeLyra = await makeMember(zoe, lyra, { username: 'zoe', role: 'admin' })
+    const here = browser()
+    const there = browser()
+    const mine = await signIn(here, 'zoe', 'zoe-pass-1')
+    const other = await signIn(there, 'zoe', 'zoe-pass-1')
+
+    expect((await edit(zoeLyra._id, { password: 'zoe-pass-2' }, mine.token)).status).toBe(200)
+    expect((await Identity.findById(zoe._id).lean())!.passwordSetBy).toBe('self')
+
+    // The other browser is out.
+    await expectRefused(await projects(other.token), 401, 'session_expired')
+    await expectRefused(await refresh(there, other.token, String(lyra._id)), 401, 'session_expired')
+    expect((await Session.findOne({ familyId: other.claims.sid }).lean())!.revokedReason).toBe('password_changed')
+
+    // This one is a version behind, so it refreshes, and carries on in the same family.
+    await expectRefused(await projects(mine.token), 401, 'session_expired')
+    const renewed = await refresh(here, mine.token, String(lyra._id))
+    expect(renewed.status).toBe(200)
+    const next = ((await renewed.json()) as any).token
+    expect(await verify(next)).toMatchObject({ orgId: String(lyra._id), sid: mine.claims.sid, tv: 1 })
+    expect((await projects(next)).status).toBe(200)
+  })
+
+  it('a check reading the database while an eviction happens does not keep its answer', async () => {
+    const validator = createSessionValidator()
+    const ida = await makePerson('ida@sess.test', 'ida-pass-1')
+    const idaLyra = await makeMember(ida, lyra, { username: 'ida', role: 'member' })
+    const claims = { id: String(idaLyra._id), orgId: String(lyra._id), iid: String(ida._id), tv: 0 }
+
+    const reading = validator.check(claims)
+    validator.forgetUser(String(idaLyra._id))
+    // This request read before the change...
+    expect((await reading)!.role).toBe('member')
+    await User.updateOne({ _id: idaLyra._id }, { $set: { role: 'manager' } })
+    // ...and the next one reads again, rather than keeping that answer for 30 s.
+    expect((await validator.check(claims))!.role).toBe('manager')
+    expect(validator.size).toBe(1)
+  })
+})

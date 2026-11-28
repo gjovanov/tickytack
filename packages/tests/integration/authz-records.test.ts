@@ -340,7 +340,10 @@ describe('listings, summaries, exports and imports: one’s own, or anyone’s f
       expect(own.status).toBe(200)
       const sheet = await parseTimesheetXLSX(Buffer.from(await own.arrayBuffer()))
       expect(sheet.entries.length).toBe(mine[role])
-      expect(sheet.userName).toBe(`${callers[role].firstName} ${callers[role].lastName}`)
+      // Their name as it is NOW: the table above renamed the callers who may edit themselves, and a
+      // request reads the membership as it is (the validity cache forgets it on every edit).
+      const now = (await User.findById(callers[role]._id).lean())!
+      expect(sheet.userName).toBe(`${now.firstName} ${now.lastName}`)
 
       const theirs = await call('POST', `/api/org/${A()}/export/excel`, { token, body: { ...body, userId: String(colleague._id) } })
       if (seesAll) {
