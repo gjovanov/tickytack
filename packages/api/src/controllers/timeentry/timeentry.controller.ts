@@ -1,9 +1,15 @@
 import { Elysia, t } from 'elysia'
 import { timeEntryDao, ticketDao } from 'services/src/dao'
+import { entriesOwner, entryScope } from 'services/src/biz/policy/records'
 import BadRequestError from '../../errors/BadRequestError'
 import NotFoundError from '../../errors/NotFoundError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 
+/**
+ * Time entries are personal (`policy/records.ts`): a member reads and changes only their own,
+ * managers and admins every entry in the org. An entry out of reach is 404, and a listing of
+ * someone else's entries is empty, exactly as if there were none.
+ */
 export const timeentryController = new Elysia({
   prefix: '/org/:orgId/timeentry',
 })
@@ -12,25 +18,21 @@ export const timeentryController = new Elysia({
 
     const startDate = new Date(query.startDate)
     const endDate = new Date(query.endDate)
-    // Only admins/managers can view other users' entries
-    const userId = (query.userId && (user.role === 'admin' || user.role === 'manager'))
-      ? query.userId
-      : user.id
+    // The caller's own entries, unless they name someone whose entries they may see.
+    const owner = entriesOwner(user, query.userId)
+    if (!owner) return []
 
-    return timeEntryDao.findByUserAndDateRange(orgId, userId, startDate, endDate)
+    return timeEntryDao.findByUserAndDateRange(orgId, owner, startDate, endDate)
   })
   .get('/summary', async ({ params: { orgId }, query, user }) => {
     if (!user) throw new UnauthorizedError()
 
     const startDate = new Date(query.startDate)
     const endDate = new Date(query.endDate)
+    const owner = entriesOwner(user, query.userId)
+    if (!owner) return []
 
-    return timeEntryDao.getSummaryByDateRange(
-      orgId,
-      startDate,
-      endDate,
-      query.userId,
-    )
+    return timeEntryDao.getSummaryByDateRange(orgId, startDate, endDate, owner)
   })
   .post(
     '/',
@@ -48,7 +50,8 @@ export const timeentryController = new Elysia({
 
       if (durationMinutes <= 0) throw new BadRequestError('End time must be after start time')
 
-      return timeEntryDao.create({
+      // Always the caller's own entry.
+      const entry = await timeEntryDao.create({
         orgId: orgId as unknown as import('mongoose').Types.ObjectId,
         userId: user.id as unknown as import('mongoose').Types.ObjectId,
         ticketId: body.ticketId as unknown as import('mongoose').Types.ObjectId,
@@ -59,6 +62,8 @@ export const timeentryController = new Elysia({
         durationMinutes,
         description: body.description,
       })
+      // A plain object: Elysia answers a mongoose document as text (its inspect output).
+      return entry.toJSON()
     },
     {
       body: t.Object({
@@ -74,6 +79,10 @@ export const timeentryController = new Elysia({
     '/:id',
     async ({ params: { orgId, id }, body, user }) => {
       if (!user) throw new UnauthorizedError()
+
+      // ⚠ In this org, and the caller's own unless they see everyone's: out of reach is 404.
+      const scope = entryScope(user)
+      if (!(await timeEntryDao.findByIdInOrg(id, orgId, scope))) throw new NotFoundError('Time entry not found')
 
       const updateData: Record<string, unknown> = { ...body }
 
@@ -91,9 +100,9 @@ export const timeentryController = new Elysia({
         updateData.projectId = ticket.projectId
       }
 
-      const entry = await timeEntryDao.updateInOrg(id, orgId, updateData)
+      const entry = await timeEntryDao.updateInOrg(id, orgId, updateData, scope)
       if (!entry) throw new NotFoundError('Time entry not found')
-      return entry
+      return entry.toJSON()
     },
     {
       body: t.Object({
@@ -107,7 +116,7 @@ export const timeentryController = new Elysia({
   )
   .delete('/:id', async ({ params: { orgId, id }, user }) => {
     if (!user) throw new UnauthorizedError()
-    const deleted = await timeEntryDao.deleteInOrg(id, orgId)
+    const deleted = await timeEntryDao.deleteInOrg(id, orgId, entryScope(user))
     if (!deleted) throw new NotFoundError('Time entry not found')
     return { message: 'Time entry deleted' }
   })

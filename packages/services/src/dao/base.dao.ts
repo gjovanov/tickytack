@@ -54,7 +54,9 @@ export class BaseDao<T extends Document> {
   // ⚠ The tenant guard proves the caller belongs to the org in the PATH; it says nothing about an
   // id in the path or the body. A lookup by `_id` alone answers for whichever org owns that id, so
   // every by-id read or write under `/org/:orgId` goes through these, with the org in the filter.
-  // An id that is not an ObjectId finds nothing (a 404, not a cast error).
+  // An id that is not an ObjectId finds nothing (a 404, not a cast error). `extra` narrows further
+  // (a ticket's project, a member's own time entries: `policy/records.ts`); its values are the
+  // caller's to validate.
 
   async findByIdInOrg(id: unknown, orgId: unknown, extra: Record<string, unknown> = {}): Promise<T | null> {
     if (!isId(id) || !isId(orgId)) return null

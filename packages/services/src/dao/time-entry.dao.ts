@@ -1,3 +1,4 @@
+import { mongoose } from 'db/src/connection'
 import { TimeEntry, type ITimeEntry } from 'db/src/models'
 import { BaseDao } from './base.dao'
 
@@ -88,11 +89,13 @@ class TimeEntryDao extends BaseDao<ITimeEntry> {
     endDate: Date,
     userId?: string,
   ): Promise<TimeEntrySummary[]> {
+    // An aggregation's `$match` is not cast by mongoose: ObjectIds, not strings (`$toObjectId` is an
+    // expression operator, which a plain `$match` refuses).
     const match: Record<string, unknown> = {
-      orgId: { $toObjectId: orgId },
+      orgId: new mongoose.Types.ObjectId(String(orgId)),
       date: { $gte: startDate, $lte: endDate },
     }
-    if (userId) match.userId = { $toObjectId: userId }
+    if (userId) match.userId = new mongoose.Types.ObjectId(String(userId))
 
     const pipeline = [
       { $match: match },

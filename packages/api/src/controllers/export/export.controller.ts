@@ -1,10 +1,12 @@
 import { Elysia, t } from 'elysia'
-import { timeEntryDao } from 'services/src/dao'
+import { timeEntryDao, userDao } from 'services/src/dao'
+import { entriesOwner } from 'services/src/biz/policy/records'
 import BadRequestError from '../../errors/BadRequestError'
 import UnauthorizedError from '../../errors/UnauthorizedError'
 import { generateTimesheetXLSX } from 'reporting/excel/timesheet.excel'
 import { generateTimesheetPDF } from 'reporting/pdf/timesheet.pdf'
 import { checkExportEnabled } from '../../plan-limits'
+import type { UserTokenized } from '../../types'
 
 const exportBody = t.Object({
   startDate: t.String(),
@@ -13,6 +15,24 @@ const exportBody = t.Object({
   userId: t.Optional(t.String()),
   descriptionOverrides: t.Optional(t.Record(t.String(), t.String())),
 })
+
+/**
+ * One person's timesheet: the caller's own, or (for managers and admins) the member `userId`
+ * names. It is what the export page previews (`GET /timeentry`), under that person's name. A
+ * member naming anyone else gets what a period with no entries gets ("No data to export"), never
+ * their entries (`policy/records.ts`).
+ */
+async function timesheetOf(user: UserTokenized, orgId: string, body: { startDate: string; endDate: string; userId?: string }) {
+  const startDate = new Date(body.startDate)
+  const endDate = new Date(body.endDate)
+  const owner = entriesOwner(user, body.userId)
+  if (!owner) return { entries: [], startDate, endDate, userName: '' }
+
+  const entries = await timeEntryDao.findByOrgAndDateRange(orgId, startDate, endDate, owner)
+  const member = owner === user.id ? user : await userDao.findByIdInOrg(owner, orgId)
+  const userName = member ? `${member.firstName} ${member.lastName}` : ''
+  return { entries, startDate, endDate, userName }
+}
 
 export const exportController = new Elysia({
   prefix: '/org/:orgId/export',
@@ -23,22 +43,14 @@ export const exportController = new Elysia({
       if (!user) throw new UnauthorizedError()
       await checkExportEnabled(orgId)
 
-      const startDate = new Date(body.startDate)
-      const endDate = new Date(body.endDate)
       const locale = body.locale || 'en'
-
-      const entries = await timeEntryDao.findByOrgAndDateRange(
-        orgId,
-        startDate,
-        endDate,
-        body.userId,
-      )
+      const { entries, startDate, endDate, userName } = await timesheetOf(user, orgId, body)
 
       const buffer = await generateTimesheetXLSX(entries, {
         startDate,
         endDate,
         locale,
-        userName: `${user.firstName} ${user.lastName}`,
+        userName,
       }, body.descriptionOverrides || {})
 
       if (!buffer) {
@@ -60,22 +72,14 @@ export const exportController = new Elysia({
       if (!user) throw new UnauthorizedError()
       await checkExportEnabled(orgId)
 
-      const startDate = new Date(body.startDate)
-      const endDate = new Date(body.endDate)
       const locale = body.locale || 'en'
-
-      const entries = await timeEntryDao.findByOrgAndDateRange(
-        orgId,
-        startDate,
-        endDate,
-        body.userId,
-      )
+      const { entries, startDate, endDate, userName } = await timesheetOf(user, orgId, body)
 
       const buffer = await generateTimesheetPDF(entries, {
         startDate,
         endDate,
         locale,
-        userName: `${user.firstName} ${user.lastName}`,
+        userName,
       }, body.descriptionOverrides || {})
 
       if (!buffer) {

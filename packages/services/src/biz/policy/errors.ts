@@ -9,6 +9,9 @@
  *   - 403 `outranked`            the caller does not outrank the member they act on
  *   - 403 `self_change`          nobody changes their own role, or switches off or deletes themselves
  *   - 409 `last_admin`           the org would be left without an active admin
+ *
+ * Records the caller may not reach are not refused here: they are 404, as if they did not exist
+ * (`records.ts`), so their ids cannot be probed.
  */
 export type PolicyRefusal =
   | 'invalid_role'
