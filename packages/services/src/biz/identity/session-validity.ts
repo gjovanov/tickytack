@@ -109,7 +109,8 @@ export function createSessionValidator(
       if (!member || !member.isActive || String(member.orgId) !== String(c.orgId ?? '')) return null
       if (c.iid && String(member.identityId ?? '') !== String(c.iid)) return null
       value = {
-        role: member.role,
+        // The schema's default, which a lean read does not apply: never the token's role.
+        role: member.role ?? 'member',
         email: member.email,
         username: member.username,
         firstName: member.firstName,

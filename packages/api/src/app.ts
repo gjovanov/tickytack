@@ -77,7 +77,7 @@ export async function authenticate(security: Security, token: string): Promise<A
       username: current.username ?? claims.username,
       firstName: current.firstName ?? claims.firstName,
       lastName: current.lastName ?? claims.lastName,
-      role: current.role ?? claims.role,
+      role: current.role ?? 'member',
       ...(iid ? { iid, tv } : {}),
     }
     return { user, person: iid ? { iid, email: user.email, tv } : null, presented }

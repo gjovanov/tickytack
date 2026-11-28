@@ -497,6 +497,16 @@ describe('every request checks the session, within 30 seconds', () => {
     await expectRefused(again, 403, 'not_allowed')
   })
 
+  it('a membership with no role stored is a member, whatever its token says', async () => {
+    const kim = await makePerson('kim@sess.test', 'kim-pass-1')
+    const kimMars = await makeMember(kim, mars, { username: 'kim', role: 'admin' })
+    const { token, claims } = await signIn(browser(), 'kim', 'kim-pass-1')
+    expect(claims.role).toBe('admin')
+    await User.collection.updateOne({ _id: kimMars._id }, { $unset: { role: '' } })
+    const res = await call('POST', `/api/org/${mars._id}/project`, { token, body: { name: 'Kim project', key: 'KIM' } })
+    await expectRefused(res, 403, 'not_allowed')
+  })
+
   it('a person switched off: every token is over within 30 s', async () => {
     const eli = await makePerson('eli@sess.test', 'eli-pass-1')
     await makeMember(eli, vega, { username: 'eli' })
