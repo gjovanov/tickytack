@@ -1,6 +1,9 @@
 # API Reference
 
-All endpoints are prefixed with `/api`. Authentication is via JWT in httpOnly cookies.
+All endpoints are prefixed with `/api`. A request carries its tab's access token,
+`Authorization: Bearer <jwt>`, valid 15 minutes. The browser's refresh session renews it: the
+httpOnly cookie `ttt_refresh` (SameSite=Strict, `Path=/api/auth/refresh`, 30 days sliding, at most
+90), which only the refresh endpoints receive.
 
 ## Authorization
 
@@ -59,9 +62,50 @@ Single records are answered as JSON.
 | Method | Path | Description |
 |--------|------|-------------|
 | `POST` | `/auth/register` | Register new user + organization |
-| `POST` | `/auth/login` | Login with username, password, orgSlug |
-| `GET` | `/auth/me` | Get current authenticated user |
-| `POST` | `/auth/logout` | Logout (clears cookie) |
+| `POST` | `/auth/login` | Sign in with a username or email and a password; `orgSlug` optional |
+| `GET` | `/auth/me` | The tab's membership and org; `account`: the person's own sign-in |
+| `POST` | `/auth/refresh` | `{ orgId? }`: a new token for the tab's org, from the cookie, which rotates |
+| `DELETE` | `/auth/refresh` | Sign out this browser: ends its refresh session |
+| `POST` | `/auth/logout-all` | Sign out everywhere: every browser and device of the person |
+| `POST` | `/auth/password` | Change your password; signs out every other browser |
+| `POST` | `/auth/password/forgot` | `{ email, locale? }`: emails a set-password link; always 202 |
+| `POST` | `/auth/password/set` | `{ token, password }` from the link; signs the person out everywhere |
+| `POST` | `/auth/password/link` | "Set a password": the link, to the signed-in person's own address |
+| `POST` | `/auth/logout` | Sign-out of earlier clients: ends the tab's refresh session |
+
+### Sessions
+
+- Every request with a token is checked against the database (cached up to 30 s): the
+  membership is active, the person is active and at the token's `tokenVersion`, the refresh
+  session is live. The role a route uses is the membership's current one, not the token's.
+- A refused token is `401` with `code`: `token_expired` (past its `exp`, or without one) or
+  `session_expired` (anything else). Both mean: refresh, then retry once. A `401` without `code`
+  is a role refusal, not a session problem.
+- `POST /auth/refresh` answers `{ user, org, token, expiresIn }`, or the org picker
+  (`{ needsOrgChoice: true, orgs, token }`) without `orgId`. `403` (`not_a_member`,
+  `membership_deactivated`): the org is not the person's any more; ask again without `orgId`.
+  `401`: the browser's session is over. A cookie replaced by a refresh still works for 60 s
+  (parallel tabs); presented later it is a copy, and the whole session is revoked.
+
+### Rate limits
+
+Fixed windows, per process. Past a limit: `429`, `Retry-After` (seconds), `code: rate_limited`.
+Limited endpoints answer `X-RateLimit-Limit`, `-Remaining` and `-Reset` (epoch seconds) for their
+tightest limit. The client is the socket address; when that is a proxy listed in
+`TRUSTED_PROXIES` (comma-separated IPs or CIDRs, production `10.0.0.0/8`), the address the proxy
+saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry, never one further left.
+`RATE_LIMIT_SCALE` multiplies every limit (the e2e suite runs with 100).
+
+| Limit | Per | Max |
+|-------|-----|-----|
+| Password sign-in | client | 10 a minute |
+| Password sign-in | identifier typed | 5 a minute |
+| Forgot password, "Set a password" link | address | 3 an hour |
+| Forgot password | client | 20 an hour |
+| Refresh | refresh session | 60 a minute |
+| Register (also by OAuth), activate, OAuth redeem, set password, unknown refresh cookies | client | 30 a minute |
+| Change password | person | 5 a minute |
+| Every other authenticated request | person (or membership) | 300 a minute |
 
 ### POST `/auth/register`
 
@@ -89,7 +133,7 @@ Creates both the organization and the user (as admin).
 }
 ```
 
-Returns user object and sets `ttt_token` httpOnly cookie.
+Answers `{ user, org, token, expiresIn }` (or the org picker) and sets the `ttt_refresh` cookie.
 
 ## Organizations
 

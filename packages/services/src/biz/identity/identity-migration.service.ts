@@ -26,9 +26,10 @@ import { normalizeEmail } from './email'
  *   - **A merged identity gets no `lastOrgId`** (a record of the org the person last used, never
  *     a landing choice): nobody chose one of its orgs over the others.
  *
- * TickyTack has no password reset, so a person left with no password and no usable link cannot
- * sign in to their other orgs at all; the plan flags each of them (`no-sign-in-method`) and the
- * script refuses to execute while any are planned, unless the operator says otherwise.
+ * A person left with no password and no usable link can sign in to their other orgs only after
+ * setting a password by email ("Forgot password?"), which needs an address they can read; the
+ * plan flags each of them (`no-sign-in-method`) and the script refuses to execute while any are
+ * planned, unless the operator says otherwise.
  *
  * The planner is pure; `loadMigrationInput`, `executeIdentityMigration` and
  * `rollbackIdentityMigration` do the I/O. Driven by `scripts/migrate-identities.ts`.

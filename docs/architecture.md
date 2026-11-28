@@ -86,8 +86,8 @@ sequenceDiagram
     participant DB as MongoDB
 
     B->>A: POST /api/org/:orgId/timeentry
-    A->>M: Extract JWT from cookie
-    M->>M: Verify token, attach user
+    A->>M: Extract JWT (Authorization: Bearer)
+    M->>M: Verify token, check session in DB (30 s cache), attach user
     M->>C: TimeEntry Controller
     C->>C: Validate body (TypeBox)
     C->>D: timeEntryDao.create()

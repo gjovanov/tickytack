@@ -51,16 +51,16 @@ sequenceDiagram
     participant API as Elysia API
     participant DB as MongoDB
 
-    U->>UI: Enter orgSlug + username + password
+    U->>UI: Enter username or email + password
     UI->>API: POST /auth/login
-    API->>DB: Find user by (username, orgSlug)
-    DB-->>API: User document
-    API->>API: Verify bcrypt password
-    API->>API: Sign JWT
-    API-->>UI: Set httpOnly cookie + user JSON
-    UI->>UI: Store token in localStorage
-    UI->>UI: Redirect to /timesheet
-    Note over UI: All subsequent requests include cookie
+    API->>DB: Find the person (or membership) and their orgs
+    DB-->>API: Identity, memberships
+    API->>API: Verify password
+    API->>DB: Create refresh session (hash only)
+    API-->>UI: 15-min JWT + user JSON, httpOnly refresh cookie
+    UI->>UI: Keep the JWT for this tab (sessionStorage)
+    UI->>UI: Redirect to /timesheet (or the org picker)
+    Note over UI: Requests carry Authorization: Bearer; near expiry POST /auth/refresh renews it
 ```
 
 ## Time Entry Lifecycle

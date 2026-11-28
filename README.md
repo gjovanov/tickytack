@@ -26,7 +26,7 @@ Full-stack time tracking and project management application with weekly calendar
 | **JIRA Integration** | Import projects and tickets via REST API | :white_check_mark: |
 | | Encrypted API token storage per user | :white_check_mark: |
 | | Attachment download support | :white_check_mark: |
-| **Auth** | JWT httpOnly cookies | :white_check_mark: |
+| **Auth** | 15-minute JWT per tab, rotating refresh session (httpOnly cookie) | :white_check_mark: |
 | | OAuth (Google, Facebook, GitHub, LinkedIn, Microsoft) | :white_check_mark: |
 | | Invite system (shareable links, email invites) | :white_check_mark: |
 | **Multi-Tenancy** | Organization-based data isolation | :white_check_mark: |
@@ -56,7 +56,7 @@ graph TB
     end
 
     subgraph Server["Bun Runtime"]
-        AUTH["Auth Layer<br/>JWT httpOnly · OAuth 2.0<br/>Roles: admin / manager / member"]
+        AUTH["Auth Layer<br/>JWT + refresh session · OAuth 2.0<br/>Roles: admin / manager / member"]
         CTRL["REST Controllers<br/>auth · user · org · invite<br/>project · ticket · time-entry"]
         SVC["Services Layer<br/>6 DAOs · BaseDao&lt;T&gt;<br/>Auth · OAuth · Pino logger"]
         RPT["Reporting Engine<br/>ExcelJS (formulas) · md-to-pdf"]

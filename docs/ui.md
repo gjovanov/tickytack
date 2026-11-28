@@ -38,6 +38,8 @@ graph LR
 |------|------|------|-------------|
 | `/auth/login` | LoginView | public | Org slug + username + password login |
 | `/auth/register` | RegisterView | public | New user + organization registration |
+| `/auth/forgot-password` | ForgotPasswordView | public | Ask for a set-password link by email |
+| `/auth/set-password` | SetPasswordView | public | The emailed link (`#token=…`, stripped on arrival) |
 | `/` | — | redirect | Redirects to `/timesheet` |
 | `/timesheet` | TimesheetView | protected | Main time tracking calendar |
 | `/export` | ExportView | protected | Export with preview table |
@@ -47,6 +49,12 @@ graph LR
 | `/admin/users` | UsersView | protected | User management with roles |
 
 Navigation guard redirects unauthenticated users to `/auth/login`.
+
+Each tab keeps its own token (`services/session.ts`), valid 15 minutes. `services/refresher.ts`
+renews it from the browser's refresh cookie: shortly before it expires, or after a `401` coded
+`token_expired`/`session_expired` (then the request is retried once). One refresh at a time per
+tab, and across tabs through `navigator.locks`. A refused refresh signs out only that tab; a
+`403` (the org is not the person's any more) sends it to the org picker.
 
 ## Views & Components
 

@@ -14,10 +14,10 @@
  *
  * A merged identity (one email, several orgs) gets NO password unless `--keep-password` names the
  * org whose password it keeps. Name it only when the person chose that password themselves (an
- * admin-set password would hand that admin the person's other orgs). TickyTack has no password
- * reset, so a person left with no password and no provider link cannot sign in at all: `--execute`
- * refuses while the plan has any (`no-sign-in-method`), unless `--allow-no-sign-in` says that is
- * intended.
+ * admin-set password would hand that admin the person's other orgs). A person left with no
+ * password and no provider link cannot sign in until they set a password by email ("Forgot
+ * password?", which needs an address they can read): `--execute` refuses while the plan has any
+ * (`no-sign-in-method`), unless `--allow-no-sign-in` says that is intended.
  *
  * Every password the migration carries (kept, or a person's only one) is marked `legacy`. It signs
  * in exactly as before, but founding or joining another org asks the person to make it their own
@@ -197,7 +197,8 @@ function printSummary(
     }
   }
 
-  // The list to settle BEFORE --execute: these people would be locked out (TickyTack has no reset).
+  // The list to settle BEFORE --execute: these people cannot sign in until they set a password by
+  // email, which only works for an address they can read.
   const stranded = plan.identities.filter((i) => i.flags.includes('no-sign-in-method'))
   if (stranded.length) {
     console.log(`\nNo way to sign in after the migration (${stranded.length}): no password and no provider link left.`)
