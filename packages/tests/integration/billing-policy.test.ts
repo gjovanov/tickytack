@@ -44,9 +44,7 @@ describe('Billing asks the shared admin policy', () => {
       for (const [path, body] of ROUTES) {
         const res = await call('POST', path, { token, body })
         expect([path, res.status]).toEqual([path, 403])
-        const answer = await res.json()
-        expect(answer).toMatchObject({ status: 403, code: 'not_allowed' })
-        expect(answer.message).toContain('Only admins')
+        expect(await res.json()).toMatchObject({ status: 403, code: 'not_allowed', message: expect.stringContaining('Only admins') })
       }
       expect(checkout).not.toHaveBeenCalled()
       expect(portal).not.toHaveBeenCalled()
@@ -58,7 +56,7 @@ describe('Billing asks the shared admin policy', () => {
     for (const [path, body] of ROUTES) {
       const res = await call('POST', path, { token, body })
       expect([path, res.status]).toEqual([path, 200])
-      expect((await res.json()).url).toContain('.test/session')
+      expect(await res.json()).toMatchObject({ url: expect.stringContaining('.test/session') })
     }
     expect(String(checkout.mock.calls[0][0])).toBe(String(org._id))
     expect(String(portal.mock.calls[0][0])).toBe(String(org._id))

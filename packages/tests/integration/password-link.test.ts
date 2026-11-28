@@ -69,7 +69,7 @@ beforeAll(async () => {
   await startDb()
   await Promise.all([IdentityToken.init(), Session.init()])
   config.email.sendgridApiKey = 'test-sendgrid-key'
-  globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
     if (url === 'https://api.sendgrid.com/v3/mail/send') return new Response(null, { status: 202 })
     return realFetch(input, init)

@@ -294,9 +294,9 @@ describe("the org's last active admin", () => {
   // Two admins, each taking the other's admin role (or membership) at the same moment, through the
   // API: whichever counts last gives way, so the org always keeps an active admin.
   for (const [what, request] of [
-    ['demote', (o: any, target: any) => ['PUT', `/api/org/${o._id}/user/${target._id}`, { role: 'member' }]],
-    ['switch off', (o: any, target: any) => ['PUT', `/api/org/${o._id}/user/${target._id}`, { isActive: false }]],
-    ['delete', (o: any, target: any) => ['DELETE', `/api/org/${o._id}/user/${target._id}`, undefined]],
+    ['demote', (o: any, target: any) => ['PUT', `/api/org/${o._id}/user/${target._id}`, { role: 'member' }] as const],
+    ['switch off', (o: any, target: any) => ['PUT', `/api/org/${o._id}/user/${target._id}`, { isActive: false }] as const],
+    ['delete', (o: any, target: any) => ['DELETE', `/api/org/${o._id}/user/${target._id}`, undefined] as const],
   ] as const) {
     it(`two admins who ${what} each other at once: never both, and an admin stays`, async () => {
       for (let round = 0; round < 4; round++) {

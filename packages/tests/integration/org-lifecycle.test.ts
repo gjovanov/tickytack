@@ -65,6 +65,11 @@ function signedRequest(facebookUserId: string, secret = config.oauth.facebook.cl
 const facebookDeletes = (facebookUserId: string, secret?: string) =>
   call('POST', '/api/facebook/data-deletion', { body: { signed_request: signedRequest(facebookUserId, secret) } })
 
+/** Where Facebook's user can check on the deletion, and its code. */
+const deletionAnswer = async (res: Response) =>
+  // Parsed JSON: the shape is the route's contract with Facebook.
+  (await res.json()) as { url: string; confirmation_code: string }
+
 describe('Deleting an org', () => {
   it('deletes everything in it, ends every session in it at once, and leaves the other org alone', async () => {
     const gone = await makeOrg('gone-co')
@@ -93,7 +98,10 @@ describe('Deleting an org', () => {
 
     const res = await call('DELETE', `/api/org/${gone._id}`, { token: patToken })
     expect(res.status).toBe(200)
-    expect((await res.json()).deleted).toEqual({ memberships: 3, timeEntries: 2, projects: 1, tickets: 1, invites: 1 })
+    expect(await res.json()).toEqual({
+      message: 'Organization deleted',
+      deleted: { memberships: 3, timeEntries: 2, projects: 1, tickets: 1, invites: 1 },
+    })
 
     expect(await Org.exists({ _id: gone._id })).toBeNull()
     for (const model of [User, TimeEntry, Project, Ticket, Invite] as any[]) expect(await model.countDocuments({ orgId: gone._id })).toBe(0)
@@ -112,7 +120,7 @@ describe('Deleting an org', () => {
     expect((await call('GET', `/api/org/${gone._id}`, { token: patToken })).status).toBe(401)
     const there = await call('GET', `/api/org/${stays._id}/timeentry?startDate=2026-11-01&endDate=2026-11-30`, { token: patThereToken })
     expect(there.status).toBe(200)
-    expect((await there.json()).length).toBe(1)
+    expect(await there.json()).toHaveLength(1)
   })
 
   it('is for admins only: a manager is refused and nothing goes', async () => {
@@ -124,7 +132,7 @@ describe('Deleting an org', () => {
 
     const res = await call('DELETE', `/api/org/${org._id}`, { token: await tokenOf(leadHere, lead) })
     expect(res.status).toBe(403)
-    expect((await res.json()).code).toBe('not_allowed')
+    expect(await res.json()).toMatchObject({ code: 'not_allowed' })
     expect(await Org.exists({ _id: org._id })).not.toBeNull()
     expect(await User.countDocuments({ orgId: org._id })).toBe(2)
   })
@@ -164,7 +172,7 @@ describe('Deleting an org', () => {
 
     const refused = await call('DELETE', `/api/org/${org._id}`, { token })
     expect(refused.status).toBe(409)
-    expect((await refused.json()).code).toBe('subscription_active')
+    expect(await refused.json()).toMatchObject({ code: 'subscription_active' })
     expect(await User.countDocuments({ orgId: org._id })).toBe(1)
 
     await Org.updateOne({ _id: org._id }, { $set: { 'subscription.cancelAtPeriodEnd': true } }).exec()
@@ -210,7 +218,7 @@ describe("Facebook's data-deletion callback", () => {
 
     const res = await facebookDeletes('fb-fran')
     expect(res.status).toBe(200)
-    const answer = await res.json()
+    const answer = await deletionAnswer(res)
     expect(answer.url).toContain(answer.confirmation_code)
     expect((await DataDeletionRequest.findOne({ confirmationCode: answer.confirmation_code }).lean())?.status).toBe('completed')
 
@@ -293,7 +301,7 @@ describe("Facebook's data-deletion callback", () => {
     const before = await Promise.all([Identity.countDocuments(), User.countDocuments(), TimeEntry.countDocuments()])
     const res = await facebookDeletes('fb-nobody')
     expect(res.status).toBe(200)
-    const { confirmation_code } = await res.json()
+    const { confirmation_code } = await deletionAnswer(res)
     expect((await DataDeletionRequest.findOne({ confirmationCode: confirmation_code }).lean())?.status).toBe('user_not_found')
     expect(await Promise.all([Identity.countDocuments(), User.countDocuments(), TimeEntry.countDocuments()])).toEqual(before)
   })

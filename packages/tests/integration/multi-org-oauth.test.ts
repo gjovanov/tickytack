@@ -23,7 +23,7 @@ mock.module('services/src/biz/email.service', () => ({ ...realEmail, sendEmail: 
 
 const says: Record<string, any> = {}
 const realFetch = globalThis.fetch
-const providerApis = (async (input: RequestInfo | URL, init?: RequestInit) => {
+const providerApis = (async (input: string | URL | Request, init?: RequestInit) => {
   const url = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url
   if (url.startsWith('https://www.googleapis.com/userinfo/v2/me')) return Response.json(says.google)
   if (url.startsWith('https://graph.microsoft.com/v1.0/me')) return Response.json(says.microsoft)

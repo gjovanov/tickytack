@@ -252,7 +252,7 @@ describe('scripts/erase-person.ts', () => {
     expect(JSON.stringify(record)).not.toContain('valentina')
     const status = await call('GET', `/api/facebook/data-deletion/status/${code}`)
     expect(status.status).toBe(200)
-    expect((await status.json()).status).toBe('completed')
+    expect(await status.json()).toMatchObject({ status: 'completed' })
   }, 30_000)
 
   it('refuses to leave an org Stripe still bills without an active member, unless told to', async () => {

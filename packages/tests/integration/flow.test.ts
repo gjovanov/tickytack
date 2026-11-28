@@ -38,7 +38,8 @@ describe('Full flow integration', () => {
     })
 
     // Verify password
-    const isValid = await Bun.password.verify('test123', user.password)
+    expect(user.password).toBe(hashedPassword)
+    const isValid = await Bun.password.verify('test123', hashedPassword)
     expect(isValid).toBe(true)
 
     // 3. Create project
