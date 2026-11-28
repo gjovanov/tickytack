@@ -52,9 +52,11 @@ Navigation guard redirects unauthenticated users to `/auth/login`.
 
 Each tab keeps its own token (`services/session.ts`), valid 15 minutes. `services/refresher.ts`
 renews it from the browser's refresh cookie: shortly before it expires, or after a `401` coded
-`token_expired`/`session_expired` (then the request is retried once). One refresh at a time per
+`token_expired`/`session_expired` (then the request is retried once). Nothing else refreshes or
+signs out (`isSessionRefusal`): a policy refusal (`402 seat_limit`, `403 not_allowed`,
+`409 last_admin`) is the request's answer, shown where it was made. One refresh at a time per
 tab, and across tabs through `navigator.locks`. A refused refresh signs out only that tab; a
-`403` (the org is not the person's any more) sends it to the org picker.
+`403` from the refresh itself (the org is not the person's any more) sends it to the org picker.
 
 ## Views & Components
 

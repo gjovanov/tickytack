@@ -52,8 +52,10 @@ by-id lookup carries the route's org in its query.
 | 409 | `last_admin` | the org would be left without an active admin |
 
 A record out of the caller's reach is **404**, as if it did not exist; a listing of someone else's
-entries is empty. A role refusal is never 401 (the web app signs the tab out on a 401). An OAuth
-sign-in refused for want of a seat comes back to `/auth/login?error=seat_limit`.
+entries is empty. A role refusal is never 401: the web app refreshes, or signs the tab out, only
+on a `401` whose `code` says the session is over (Sessions below), and shows every refusal here
+where it happened. An OAuth sign-in refused for want of a seat comes back to
+`/auth/login?error=seat_limit`.
 
 Single records are answered as JSON.
 
@@ -68,7 +70,7 @@ Single records are answered as JSON.
 | `DELETE` | `/auth/refresh` | Sign out this browser: ends its refresh session |
 | `POST` | `/auth/logout-all` | Sign out everywhere: every browser and device of the person |
 | `POST` | `/auth/password` | Change your password; signs out every other browser |
-| `POST` | `/auth/password/forgot` | `{ email, locale? }`: emails a set-password link; always 202 |
+| `POST` | `/auth/password/forgot` | `{ email, locale? }`: emails a set-password link to the person the address names; always 202 |
 | `POST` | `/auth/password/set` | `{ token, password }` from the link; signs the person out everywhere |
 | `POST` | `/auth/password/link` | "Set a password": the link, to the signed-in person's own address |
 | `POST` | `/auth/logout` | Sign-out of earlier clients: ends the tab's refresh session |
@@ -78,9 +80,15 @@ Single records are answered as JSON.
 - Every request with a token is checked against the database (cached up to 30 s): the
   membership is active, the person is active and at the token's `tokenVersion`, the refresh
   session is live. The role a route uses is the membership's current one, not the token's.
+- What the API changes applies to the very next request, not within the 30 s: signing out, a
+  password changed or set, and a membership's role changed, switched off or on, or deleted.
 - A refused token is `401` with `code`: `token_expired` (past its `exp`, or without one) or
-  `session_expired` (anything else). Both mean: refresh, then retry once. A `401` without `code`
-  is a role refusal, not a session problem.
+  `session_expired` (anything else). Both mean: refresh, then retry once. Nothing else does: a
+  `401` without `code` (no session, a wrong password) and the policy's `402`/`403`/`409` are the
+  request's answer.
+- A password set without the old one ends the person's sessions everywhere: by a set-password
+  link, or by an admin (`PUT /org/:orgId/user/:userId`). An admin setting their own there is
+  changing it: every other browser is signed out, theirs carries on after one refresh.
 - `POST /auth/refresh` answers `{ user, org, token, expiresIn }`, or the org picker
   (`{ needsOrgChoice: true, orgs, token }`) without `orgId`. `403` (`not_a_member`,
   `membership_deactivated`): the org is not the person's any more; ask again without `orgId`.
@@ -90,8 +98,14 @@ Single records are answered as JSON.
 ### Rate limits
 
 Fixed windows, per process. Past a limit: `429`, `Retry-After` (seconds), `code: rate_limited`.
-Limited endpoints answer `X-RateLimit-Limit`, `-Remaining` and `-Reset` (epoch seconds) for their
-tightest limit. The client is the socket address; when that is a proxy listed in
+Limited endpoints answer `X-RateLimit-Limit`, `-Remaining` and `-Reset` (epoch seconds) for the
+client's own limit, the one per client address, and never for a limit per identifier typed,
+email address, person or refresh session: those numbers would tell anyone whether someone else
+has been trying a username. A 429 per identifier typed says the whole window in `Retry-After`.
+"Forgot password?" past an address's limit sends nothing more and answers the same 202; only
+links sent count. A link goes only to a person the address names: not to one a provider
+sign-in founded on an address nobody verified ("Set a password", signed in, still sends one).
+The client is the socket address; when that is a proxy listed in
 `TRUSTED_PROXIES` (comma-separated IPs or CIDRs, production `10.0.0.0/8`), the address the proxy
 saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry, never one further left.
 `RATE_LIMIT_SCALE` multiplies every limit (the e2e suite runs with 100).
@@ -100,7 +114,7 @@ saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry, never one further
 |-------|-----|-----|
 | Password sign-in | client | 10 a minute |
 | Password sign-in | identifier typed | 5 a minute |
-| Forgot password, "Set a password" link | address | 3 an hour |
+| Set-password links sent ("Forgot password?", "Set a password") | address | 3 an hour |
 | Forgot password | client | 20 an hour |
 | Refresh | refresh session | 60 a minute |
 | Register (also by OAuth), activate, OAuth redeem, set password, unknown refresh cookies | client | 30 a minute |
@@ -150,7 +164,7 @@ Answers `{ user, org, token, expiresIn }` (or the org picker) and sets the `ttt_
 |--------|------|------|-------------|
 | `GET` | `/org/:orgId/user` | any | List users in org (never a password, Jira token or provider link) |
 | `POST` | `/org/:orgId/user` | admin (any role), manager (`member`) | Create user; takes a seat |
-| `PUT` | `/org/:orgId/user/:userId` | admin/manager, outranking the member | Update user; switching on takes a seat |
+| `PUT` | `/org/:orgId/user/:userId` | admin/manager, outranking the member | Update user; switching on takes a seat; a new password signs the member out everywhere |
 | `DELETE` | `/org/:orgId/user/:userId` | admin, not themselves | Delete the membership (the person keeps their sign-in) |
 
 ### POST/PUT Body
