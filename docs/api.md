@@ -130,6 +130,13 @@ saw: `X-Real-IP`, else the right-most `X-Forwarded-For` entry, never one further
 | Change password | person | 5 a minute |
 | Every other authenticated request | person (or membership) | 300 a minute |
 
+In production, nginx in front adds a coarser limit per client address to the routes that need no
+sign-in (sign-in, registration, activation, the password links, OAuth, invite lookups, Facebook's
+data-deletion callback): 30 at once, then one a second. It refuses a flood before the app spends
+anything on it, and a person meets the app's limits first. Its 429 has the same body, with
+`Retry-After: 1` and no `X-RateLimit-*` headers. Signed-in traffic and the Stripe webhook are not
+counted. It is `files/tickytack.app.conf` in the deploy repo, installed by `scripts/setup-nginx.sh`.
+
 ### POST `/auth/register`
 
 ```json
