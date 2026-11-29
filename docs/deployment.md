@@ -28,6 +28,8 @@ The app runs on port 3001 in production mode, serving both the API and the built
 | `HOST` | `localhost` | API server hostname |
 | `PORT` | `3001` | API server port |
 | `ACTIVATION_TOKEN_TTL_MINUTES` | `1440` | How long an emailed activation link lasts (24 hours); a sign-up holds its seat as long |
+| `SENDGRID_API_KEY` | (none) | SendGrid key, Mail Send scope only. Unset, every email is skipped with a warning (see "Mail") |
+| `FROM_EMAIL` | `noreply@tickytack.app` | The sender. SendGrid sends only from a verified sender identity |
 
 ### Environment Files
 
@@ -184,3 +186,29 @@ start of the API applies the ledger again before it serves (`reapplyErasures`, l
 `Erasures: …`): an erasure that a restored dump undid is done again. It goes by ids only, so an
 account made since with the same address stays. After a total loss, erasures made after the
 newest dump are in no ledger: run `erase-person.ts` again for each privacy@ request answered since.
+
+## Mail
+
+Every email the API sends goes through `sendEmail` (`packages/services/src/biz/mailer.ts`): one
+POST to SendGrid's `mail/send`. A refusal is logged as `SendGrid error <status>: …` and the request
+that wanted the email carries on. Only a send that went through is recorded in `emaillogs`, which
+keeps 90 days, so an empty `emaillogs` means nothing got through in that time.
+
+SendGrid sends only from a verified sender identity: an authenticated domain (its DNS records, in
+SendGrid under Settings → Sender Authentication) or a verified single sender. Without one, every
+real send is refused with 403, while a sandbox-mode send still answers 200.
+
+The key is `SENDGRID_API_KEY` in `tickytack-secret`, sealed in tickytack-deploy's
+`k8s/base/sealed/sealed-tickytack-secret.yaml`. To replace it:
+
+1. Create a key with the Mail Send scope only, and get it onto mars as a file (mode 600), never
+   on a command line or in a log.
+2. Check it with a `mail/send` in sandbox mode (`mail_settings.sandbox_mode.enable: true`), which
+   delivers nothing: 200 means SendGrid takes the key. It does not check the sender.
+3. Seal it into the existing file, which changes that one line:
+   `kubectl create secret generic tickytack-secret -n tickytack --dry-run=client -o json --from-file=SENDGRID_API_KEY=<file> | kubeseal --format yaml --merge-into k8s/base/sealed/sealed-tickytack-secret.yaml`.
+   Commit and push; ArgoCD updates the Secret.
+4. Restart the app through git: set a new time in the `kubectl.kubernetes.io/restartedAt`
+   annotation of `k8s/base/deployment-tickytack.yaml` and push. selfHeal would undo a
+   `kubectl rollout restart`.
+5. Delete the file, and revoke the old key in SendGrid.
