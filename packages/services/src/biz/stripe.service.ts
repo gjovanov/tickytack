@@ -2,10 +2,18 @@ import Stripe from 'stripe'
 import { config, PLANS } from 'config/src/index'
 import { Org } from 'db/src/models/org.model'
 
-const stripe = new Stripe(config.stripe.secretKey)
+/** The one client that reaches Stripe. Exported for the tests, which stub its methods. */
+export const stripe = new Stripe(config.stripe.secretKey)
 
 /** A plan Stripe sells: one with a price in `config.stripe.priceIds`. Free is never bought. */
 export type PaidPlanId = keyof typeof config.stripe.priceIds
+
+/**
+ * The subscription statuses after which Stripe bills no more: an org with one may buy anew. Any
+ * other status, including one Stripe adds later, counts as still running. A plan change then
+ * goes through that subscription (`createCheckoutSession`), never a second one billed beside it.
+ */
+const ENDED_STATUSES: ReadonlySet<string> = new Set(['canceled', 'incomplete_expired'])
 
 /** Whether `planId` is a plan Stripe sells. Own keys only: `constructor` is no plan. */
 export function isPaidPlan(planId: string): planId is PaidPlanId {
@@ -32,7 +40,15 @@ export function canSell(planId: PaidPlanId): boolean {
  */
 type SubscriptionRef = string | { id: string }
 type SubscriptionPayload = {
-  items?: { data?: ReadonlyArray<{ current_period_end?: number | null }> } | null
+  items?: {
+    data?: ReadonlyArray<{
+      current_period_end?: number | null
+      /** The object; an id only if a payload ever carries one. */
+      price?: string | { id?: string } | null
+      /** The legacy twin of `price`, which payloads of the older versions carry too. */
+      plan?: { id?: string } | null
+    }>
+  } | null
   /** Before basil. */
   current_period_end?: number | null
 }
@@ -53,6 +69,35 @@ function currentPeriodEndOf(sub: SubscriptionPayload): number | null {
   return typeof sub.current_period_end === 'number' ? sub.current_period_end : null
 }
 
+/**
+ * The plan a subscription sells: the first of its items whose price is one of ours. Null when
+ * none is, such as a price of another product on the same Stripe account.
+ */
+function planOf(sub: SubscriptionPayload): PaidPlanId | null {
+  for (const item of sub.items?.data ?? []) {
+    const priceId = typeof item.price === 'string' ? item.price : (item.price?.id ?? item.plan?.id)
+    const plan = priceId ? PAID_PLAN_IDS.find(p => config.stripe.priceIds[p] === priceId) : undefined
+    if (plan) return plan
+  }
+  return null
+}
+
+/**
+ * Whether a subscription event is about the org's own subscription. An org with none on record
+ * takes it: a new subscription's update may arrive before its checkout completes. Any other
+ * subscription of the same customer is not the one the org pays for. An old subscription ending
+ * must not downgrade an org on a newer one.
+ */
+function isOrgsSubscription(org: { subscription?: { stripeSubscriptionId?: string | null } }, subscriptionId: string): boolean {
+  const own = org.subscription?.stripeSubscriptionId
+  return !own || own === subscriptionId
+}
+
+/** TickyTack's own portal configuration when one is set (`config.stripe.portalConfiguration`). */
+function portalConfiguration(): { configuration?: string } {
+  return config.stripe.portalConfiguration ? { configuration: config.stripe.portalConfiguration } : {}
+}
+
 /** The id of the subscription an invoice bills; null for an invoice of none. */
 function subscriptionIdOf(invoice: InvoicePayload): string | null {
   const ref = invoice.parent?.subscription_details?.subscription ?? invoice.subscription
@@ -70,6 +115,26 @@ export const stripeService = {
 
     const org = await Org.findById(orgId)
     if (!org) throw new Error('Organization not found')
+
+    // An org that pays already changes plans on the subscription it has, in the portal's plan
+    // update (Stripe prorates it there). A second Checkout would start a second subscription,
+    // and Stripe would bill both.
+    const running = org.subscription?.stripeSubscriptionId
+    if (running && !ENDED_STATUSES.has(org.subscription?.status ?? '')) {
+      if (!org.subscription?.stripeCustomerId) throw new Error('No billing account')
+      const billing = `${config.oauth.frontendUrl}/admin/billing`
+      const session = await stripe.billingPortal.sessions.create({
+        customer: org.subscription.stripeCustomerId,
+        return_url: billing,
+        ...portalConfiguration(),
+        flow_data: {
+          type: 'subscription_update',
+          subscription_update: { subscription: running },
+          after_completion: { type: 'redirect', redirect: { return_url: `${billing}?success=true` } },
+        },
+      })
+      return { url: session.url }
+    }
 
     let customerId = org.subscription?.stripeCustomerId
     if (!customerId) {
@@ -95,6 +160,7 @@ export const stripeService = {
     const session = await stripe.billingPortal.sessions.create({
       customer: org.subscription.stripeCustomerId,
       return_url: `${config.oauth.frontendUrl}/admin/billing`,
+      ...portalConfiguration(),
     })
     return { url: session.url }
   },
@@ -121,9 +187,16 @@ export const stripeService = {
       case 'customer.subscription.updated': {
         const sub = event.data.object as Stripe.Subscription
         const org = await Org.findOne({ 'subscription.stripeCustomerId': sub.customer as string })
-        if (org) {
+        if (org && isOrgsSubscription(org, sub.id)) {
           const periodEnd = currentPeriodEndOf(sub)
+          // A plan changed in the portal arrives only here: the plan follows the price, of the
+          // subscription the org has on record only. Stripe does not order its deliveries, and an
+          // update that arrives late, after its subscription ended, must not give the org back a
+          // plan nobody pays for. A new subscription's plan comes from its checkout.
+          const own = org.subscription?.stripeSubscriptionId === sub.id
+          const plan = own && !ENDED_STATUSES.has(sub.status) ? planOf(sub) : null
           await Org.findByIdAndUpdate(org._id, {
+            ...(plan ? { 'subscription.plan': plan } : {}),
             'subscription.status': sub.status,
             // A payload with no period end anywhere keeps the date the org has: no Invalid Date.
             ...(periodEnd === null ? {} : { 'subscription.currentPeriodEnd': new Date(periodEnd * 1000) }),
@@ -135,7 +208,7 @@ export const stripeService = {
       case 'customer.subscription.deleted': {
         const sub = event.data.object as Stripe.Subscription
         const org = await Org.findOne({ 'subscription.stripeCustomerId': sub.customer as string })
-        if (org) {
+        if (org && isOrgsSubscription(org, sub.id)) {
           await Org.findByIdAndUpdate(org._id, {
             'subscription.plan': 'free',
             'subscription.status': 'canceled',

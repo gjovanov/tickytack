@@ -40,6 +40,10 @@ export const config = {
       pro: process.env.STRIPE_PRICE_PRO || '',
       business: process.env.STRIPE_PRICE_BUSINESS || '',
     },
+    // TickyTack's own customer-portal configuration (bpc_…): the Stripe account sells other apps'
+    // plans too, and its default configuration offers no plan change. Without it, portal sessions
+    // get the account's default, and a paying org's plan switch is refused by Stripe.
+    portalConfiguration: process.env.STRIPE_PORTAL_CONFIGURATION || '',
   },
   email: {
     sendgridApiKey: process.env.SENDGRID_API_KEY || '',
