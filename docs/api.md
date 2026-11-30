@@ -386,7 +386,7 @@ cookie, so a link from another site cannot make a signed-in visitor join its org
 | Method | Path | Auth | Description |
 |--------|------|------|-------------|
 | `GET` | `/stripe/plans` | public | The plans, their limits, and whether each is `purchasable` now |
-| `POST` | `/stripe/checkout` | admin (403 `not_allowed` otherwise) | Stripe Checkout for `{ planId }`, for the session's org |
+| `POST` | `/stripe/checkout` | admin (403 `not_allowed` otherwise) | Stripe Checkout for `{ planId }`, for the session's org; for an org that pays already, the portal's plan change instead (below) |
 | `POST` | `/stripe/portal` | admin (403 `not_allowed` otherwise) | Stripe's billing portal for the session's org |
 | `POST` | `/stripe/webhook` | signed by Stripe | Subscription changes |
 
@@ -395,6 +395,17 @@ are all set. Without the webhook's secret no delivery verifies, and a customer w
 the org never gets. Checkout of a plan not on sale is **503** `billing_unavailable`, before anything
 reaches Stripe, and the server logs `Billing is off` at start when nothing is on sale. Unknown plans
 are **400**.
+
+**A plan change never starts a second subscription.** For an org whose subscription is still
+running (any status but `canceled` and `incomplete_expired`), `/stripe/checkout` answers with the
+URL of the portal's plan change for that subscription. Stripe prorates the change, and a second
+Checkout would have billed both. The org's plan follows when `customer.subscription.updated` arrives
+with the new price, for the subscription the org has on record only: Stripe does not order its
+deliveries, and a late update must not give a plan back after its subscription ended. A new
+subscription's plan comes from its checkout. An event about another subscription of the same
+customer, such as an old one ending, changes nothing on the org. Portal sessions open `STRIPE_PORTAL_CONFIGURATION`, TickyTack's
+own portal configuration: the Stripe account sells other apps' plans too, and its default offers no
+plan change.
 
 ## Health
 
